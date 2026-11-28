@@ -3235,7 +3235,7 @@ function snakeScreen() {
   const cell = cv.width / COLS;
   const css = getComputedStyle(document.documentElement);
   const C = n => (css.getPropertyValue(n) || "").trim();
-  const brand = C("--brand") || "#3b82e6", brand2 = C("--brand-2") || "#2563c9";
+  const brand = C("--brand") || "#2f7bf5", brand2 = C("--brand-2") || "#1d5fe0";
   const boardBg = C("--bg") || "#fff", grid = C("--bg2") || "#eee", danger = C("--danger") || "#e5484d";
   let snake, dir, nextDir, food, score, loop = null, playing = false, paused = false, speed, ticks = 0;
 
@@ -3535,7 +3535,7 @@ function raceScreen() {
   const laneX = i => roadX + roadW * ((i + 0.5) / laneN);
   const ENEMY_COLS = ["#e5484d", "#2481cc", "#d98a00", "#8e44ad", "#16a085", "#e67e22"];
   const css = getComputedStyle(document.documentElement), CC = n => (css.getPropertyValue(n) || "").trim();
-  const brand = CC("--brand") || "#3b82e6", grass = "#2f6b3d", roadCol = "#3a3f46", lane = "#eceff3";
+  const brand = CC("--brand") || "#2f7bf5", grass = "#2f6b3d", roadCol = "#3a3f46", lane = "#eceff3";
   let px, enemies, scroll, speed, score, dist, spawnT, playing, loop = null;
   const held = { left: false, right: false };
   const rr = (x, y, w, h, r) => { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); ctx.fill(); };
