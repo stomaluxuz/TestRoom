@@ -1161,7 +1161,11 @@ function greetByTime() {
   const h = new Date().getHours();
   return h < 6 ? t("greet_night") : h < 12 ? t("greet_morning") : h < 18 ? t("greet_day") : t("greet_evening");
 }
-function firstName(full) { return (full || "").trim().split(/\s+/)[0] || (full || "—"); }
+// ФИО вводят как «Фамилия Имя [Отчество]» → для приветствия показываем ИМЯ (второе слово).
+function firstName(full) {
+  const p = (full || "").trim().split(/\s+/).filter(Boolean);
+  return p[1] || p[0] || "—";
+}
 function computeStats(hist) {
   const fin = (hist || []).filter(x => x.finished);
   const solved = fin.length;
