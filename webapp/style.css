@@ -11,9 +11,9 @@
   --warn: #d98a00;
   --radius: 14px;
   /* Фирменный акцент TestRoom — независим от темы Telegram (единый бренд в любой теме). */
-  --brand: #0ea47f;
-  --brand-2: #0b7d63;
-  --brand-soft: rgba(14,164,127,.12);
+  --brand: #3b82e6;
+  --brand-2: #2563c9;
+  --brand-soft: rgba(59,130,230,.12);
   --card-shadow: 0 1px 3px rgba(0,0,0,.05), 0 6px 18px rgba(0,0,0,.04);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -311,7 +311,7 @@ body.home .credit { display: block; }
 
 /* ===================== редизайн: бренд, дашборд, нижнее меню ===================== */
 /* Фирменные кнопки/карточки — единый вид в любой теме Telegram */
-.btn { background: var(--brand); color: #fff; box-shadow: 0 6px 16px rgba(14,164,127,.25); }
+.btn { background: var(--brand); color: #fff; box-shadow: 0 6px 16px rgba(59,130,230,.28); }
 .btn.secondary { background: var(--bg); color: var(--brand); border: 1px solid var(--bg2); box-shadow: none; }
 .btn.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); box-shadow: none; }
 .card, .item { box-shadow: var(--card-shadow); }
@@ -319,7 +319,7 @@ body.home .credit { display: block; }
 
 /* Шапка-дашборд */
 .hero { background: linear-gradient(135deg, var(--brand), var(--brand-2)); color: #fff;
-  border-radius: 20px; padding: 18px 18px 16px; margin-bottom: 14px; box-shadow: 0 10px 26px rgba(11,125,99,.3); }
+  border-radius: 20px; padding: 18px 18px 16px; margin-bottom: 14px; box-shadow: 0 10px 26px rgba(37,99,201,.32); }
 .hero .hi { font-size: 14px; opacity: .9; }
 .hero .nm { font-size: 24px; font-weight: 700; margin: 2px 0 10px; }
 .hero .streak { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,.18);
@@ -351,9 +351,9 @@ body.home .credit { display: block; }
 body.hastabs #app { padding-bottom: 112px; }
 body.hastabs .credit { margin-bottom: 72px; }  /* ссылка-создатель не прячется под таб-меню */
 
-/* Более живой фон: мягкая фирменная подсветка сверху (работает и в тёмной теме). */
+/* Более живой фон: мягкая фирменная (синяя) подсветка сверху (работает и в тёмной теме). */
 body { background:
-  linear-gradient(180deg, rgba(14,164,127,.14), rgba(14,164,127,0) 280px) no-repeat,
+  linear-gradient(180deg, rgba(59,130,230,.2), rgba(59,130,230,.05) 300px, rgba(59,130,230,0) 540px) no-repeat,
   var(--bg2); background-attachment: fixed; }
 .gcard { background: var(--bg); }
 
@@ -416,7 +416,7 @@ body { background:
 .ts-n { position: relative; width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center;
   justify-content: center; font-size: 14px; font-weight: 600; background: var(--bg2); color: var(--hint); user-select: none; }
 .ts-n.done { background: var(--brand-soft); color: var(--brand); }
-.ts-n.cur { background: var(--brand); color: #fff; box-shadow: 0 2px 8px rgba(14,164,127,.4); }
+.ts-n.cur { background: var(--brand); color: #fff; box-shadow: 0 2px 8px rgba(59,130,230,.42); }
 .ts-n.tap { cursor: pointer; transition: transform .1s; }
 .ts-n.tap:active { transform: scale(.9); }
 .ts-n.flag::after { content: ""; position: absolute; top: -3px; right: -3px; width: 9px; height: 9px;
