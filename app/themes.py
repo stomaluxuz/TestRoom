@@ -130,7 +130,12 @@ def _mix(c, f, toward=(255, 255, 255)):
 
 def _num_cards(s, x, y, w, h, bullets, accent):
     """Пункты как пронумерованные белые карточки (число в акцентном кружке). Высота карточек
-    адаптивна под количество (1..7), текст по центру по вертикали — не вылезает за блок."""
+    адаптивна под количество (1..7), текст по центру по вертикали.
+
+    ВАЖНО для совместимости рендереров (превью Telegram, не только PowerPoint): текст пункта
+    пишем ВНУТРЬ самой карточки (через левый отступ под кружок), а номер — ВНУТРЬ кружка. Без
+    «плавающих» текст-блоков поверх фигур — иначе некоторые рендереры их выбрасывают (пропадали
+    цифры и текст). Текст и номер теперь жёстко привязаны к фигурам и видны везде одинаково."""
     items = [b for b in bullets if b and b.strip()][:7] or [" "]
     n = len(items)
     gap = 0.16 if n <= 5 else 0.12
@@ -139,20 +144,32 @@ def _num_cards(s, x, y, w, h, bullets, accent):
     numr = min(0.56, ch * 0.74)
     for i, b in enumerate(items):
         cy = y + i * (ch + gap)
+        # карточка + текст пункта ВНУТРИ неё (левый отступ оставляет место под кружок-номер)
         card = _rect(s, x, cy, w, ch, WHITE, MSO_SHAPE.ROUNDED_RECTANGLE,
                      round_adj=min(0.5, 0.13 / ch))
         _soft_shadow(card, blur=60000, dist=22000, alpha=15000)
+        ctf = card.text_frame
+        ctf.word_wrap = True
+        ctf.auto_size = MSO_AUTO_SIZE.NONE
+        ctf.vertical_anchor = MSO_ANCHOR.MIDDLE
+        ctf.margin_left = Inches(0.3 + numr + 0.3)
+        ctf.margin_right = Inches(0.22)
+        ctf.margin_top = Inches(0.04); ctf.margin_bottom = Inches(0.04)
+        cp = ctf.paragraphs[0]; cp.line_spacing = 1.05; cp.alignment = PP_ALIGN.LEFT
+        cr = cp.add_run(); cr.text = b; _font(cr, SANS, fs, BODY)
+        # кружок + номер ВНУТРИ кружка
         ox = x + 0.3
         oy = cy + (ch - numr) / 2.0
-        _rect(s, ox, oy, numr, numr, accent, MSO_SHAPE.OVAL)
-        ntf = _tb(s, ox, oy, numr, numr, MSO_ANCHOR.MIDDLE)
-        ntf.paragraphs[0].alignment = PP_ALIGN.CENTER
-        nr = ntf.paragraphs[0].add_run(); nr.text = str(i + 1)
+        ov = _rect(s, ox, oy, numr, numr, accent, MSO_SHAPE.OVAL)
+        otf = ov.text_frame
+        otf.word_wrap = False
+        otf.auto_size = MSO_AUTO_SIZE.NONE
+        otf.vertical_anchor = MSO_ANCHOR.MIDDLE
+        otf.margin_left = otf.margin_right = 0
+        otf.margin_top = otf.margin_bottom = 0
+        op = otf.paragraphs[0]; op.alignment = PP_ALIGN.CENTER
+        nr = op.add_run(); nr.text = str(i + 1)
         _font(nr, HEAD, int(numr * 26), WHITE, bold=True)
-        tx = ox + numr + 0.32
-        ttf = _tb(s, tx, cy, x + w - tx - 0.28, ch, MSO_ANCHOR.MIDDLE)
-        ttf.paragraphs[0].line_spacing = 1.05
-        tr = ttf.paragraphs[0].add_run(); tr.text = b; _font(tr, SANS, fs, BODY)
 
 
 def _eyebrow(tf, text, accent):
