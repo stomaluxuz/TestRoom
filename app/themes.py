@@ -14,7 +14,7 @@ import io
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
-from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE
+from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
@@ -120,6 +120,41 @@ def _soft_shadow(shape, blur=95000, dist=40000, alpha=22000):
     clr.append(al); shd.append(clr); eff.append(shd); spPr.append(eff)
 
 
+def _mix(c, f, toward=(255, 255, 255)):
+    """Смешать цвет c (RGBColor/hex) с `toward` на долю f (0..1). Для тёмных кругов на
+    обложке — toward=(0,0,0); для светлого эйбрау/подписи — toward по умолчанию белый."""
+    s = str(c); r, g, b = int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16)
+    tr, tg, tb = toward
+    return RGBColor(int(r + (tr - r) * f), int(g + (tg - g) * f), int(b + (tb - b) * f))
+
+
+def _num_cards(s, x, y, w, h, bullets, accent):
+    """Пункты как пронумерованные белые карточки (число в акцентном кружке). Высота карточек
+    адаптивна под количество (1..7), текст по центру по вертикали — не вылезает за блок."""
+    items = [b for b in bullets if b and b.strip()][:7] or [" "]
+    n = len(items)
+    gap = 0.16 if n <= 5 else 0.12
+    ch = max(0.5, (h - gap * (n - 1)) / n)
+    fs = 16 if n <= 4 else (14 if n <= 5 else 13)
+    numr = min(0.56, ch * 0.74)
+    for i, b in enumerate(items):
+        cy = y + i * (ch + gap)
+        card = _rect(s, x, cy, w, ch, WHITE, MSO_SHAPE.ROUNDED_RECTANGLE,
+                     round_adj=min(0.5, 0.13 / ch))
+        _soft_shadow(card, blur=60000, dist=22000, alpha=15000)
+        ox = x + 0.3
+        oy = cy + (ch - numr) / 2.0
+        _rect(s, ox, oy, numr, numr, accent, MSO_SHAPE.OVAL)
+        ntf = _tb(s, ox, oy, numr, numr, MSO_ANCHOR.MIDDLE)
+        ntf.paragraphs[0].alignment = PP_ALIGN.CENTER
+        nr = ntf.paragraphs[0].add_run(); nr.text = str(i + 1)
+        _font(nr, HEAD, int(numr * 26), WHITE, bold=True)
+        tx = ox + numr + 0.32
+        ttf = _tb(s, tx, cy, x + w - tx - 0.28, ch, MSO_ANCHOR.MIDDLE)
+        ttf.paragraphs[0].line_spacing = 1.05
+        tr = ttf.paragraphs[0].add_run(); tr.text = b; _font(tr, SANS, fs, BODY)
+
+
 def _eyebrow(tf, text, accent):
     r = tf.paragraphs[0].add_run(); r.text = text.upper(); _font(r, SANS, 11, accent, bold=True); _track(r, 2.2)
 
@@ -202,33 +237,37 @@ def assemble_themed(title: str, subtitle: str, slides: list[dict],
     prs.slide_width = Inches(PW); prs.slide_height = Inches(PH)
     blank = prs.slide_layouts[6]
 
-    # ---- титул ----
+    # ---- титул (акцентная заливка во весь слайд + декоративные круги) ----
     s0 = prs.slides.add_slide(blank); _bg(s0)
-    # бренд: квадрат-марка + «TestRoom» (Test — чернила, Room — акцент)
-    _rect(s0, 0.9, 1.22, 0.42, 0.42, accent, MSO_SHAPE.ROUNDED_RECTANGLE, round_adj=0.2)
-    wm = _tb(s0, 1.48, 1.27, 5.0, 0.5, MSO_ANCHOR.MIDDLE)
-    w1 = wm.paragraphs[0].add_run(); w1.text = "Test"; _font(w1, HEAD, 18, INK, bold=True)
-    w2 = wm.paragraphs[0].add_run(); w2.text = "Room"; _font(w2, HEAD, 18, accent, bold=True)
-    tf = _tb(s0, 0.9, 2.4, PW - 2.4, 2.1)
+    _rect(s0, 0, 0, PW, PH, accent)                                    # полная акцентная заливка
+    _rect(s0, PW - 3.0, -2.3, 5.6, 5.6, _mix(accent, 0.16, (0, 0, 0)), MSO_SHAPE.OVAL)   # круг сверху-справа
+    _rect(s0, PW - 2.3, PH - 2.2, 4.4, 4.4, _mix(accent, 0.10, (0, 0, 0)), MSO_SHAPE.OVAL)  # круг снизу-справа
+    # бренд: белая марка + «TestRoom» белым
+    mk = _rect(s0, 0.9, 0.82, 0.52, 0.52, WHITE, MSO_SHAPE.ROUNDED_RECTANGLE, round_adj=0.22)
+    _soft_shadow(mk, blur=50000, dist=20000, alpha=18000)
+    wm = _tb(s0, 1.58, 0.84, 5.0, 0.5, MSO_ANCHOR.MIDDLE)
+    wr = wm.paragraphs[0].add_run(); wr.text = "TestRoom"; _font(wr, HEAD, 18, WHITE, bold=True)
+    # заголовок (белый, крупный)
+    tf = _tb(s0, 0.9, 2.3, PW - 3.0, 2.2)
     tf.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE  # очень длинная тема ужмётся, не вылезет
     tf.paragraphs[0].line_spacing = 1.04
     r = tf.paragraphs[0].add_run(); r.text = title
-    _font(r, HEAD, 40 if len(title) <= 46 else (32 if len(title) <= 90 else 26), INK, bold=True)
-    _rect(s0, 0.92, 4.7, 1.4, 0.08, accent, MSO_SHAPE.ROUNDED_RECTANGLE, round_adj=0.5)
+    _font(r, HEAD, 44 if len(title) <= 42 else (34 if len(title) <= 84 else 27), WHITE, bold=True)
     if subtitle:
-        sr = _tb(s0, 0.9, 5.0, PW - 3.5, 0.9).paragraphs[0].add_run()
-        sr.text = subtitle; _font(sr, SANS, 19 if len(subtitle) <= 80 else 15, MUTED)
-    # нижний акцентный блок (только цвет; без подписи предмета и без «ИИ»); источник — если есть
-    _rect(s0, 0, PH - 1.1, PW, 1.1, accent)
+        sr = _tb(s0, 0.9, 5.2, PW - 3.2, 0.9).paragraphs[0].add_run()
+        sr.text = subtitle; _font(sr, SANS, 19 if len(subtitle) <= 80 else 15, _mix(accent, 0.62))
     if sources:
-        btf = _tb(s0, 0.9, PH - 0.95, PW - 1.8, 0.65, MSO_ANCHOR.MIDDLE)
+        btf = _tb(s0, 0.9, PH - 0.9, PW - 1.8, 0.6, MSO_ANCHOR.MIDDLE)
         br = btf.paragraphs[0].add_run()
-        br.text = L["mat"] + ": " + "; ".join(sources[:2]); _font(br, SANS, 12, WHITE); _track(br, 0.4)
+        br.text = L["mat"] + ": " + "; ".join(sources[:2]); _font(br, SANS, 11, _mix(accent, 0.55)); _track(br, 0.3)
 
-    # ---- содержательные ----
-    for sl in slides:
+    # ---- содержательные (акцентная полоса-шапка + номерные карточки) ----
+    for idx, sl in enumerate(slides, 1):
         s = prs.slides.add_slide(blank); _bg(s)
-        _rect(s, 0, 0, 0.14, PH, accent)  # боковая акцентная полоса
+        _rect(s, 0, 0, PW, 1.5, accent)                               # верхняя акцентная полоса
+        etf = _tb(s, 0.9, 0.34, 4.0, 0.36)                           # эйбрау-номер «01»
+        eir = etf.paragraphs[0].add_run(); eir.text = f"{idx:02d}"
+        _font(eir, SANS, 13, _mix(accent, 0.55), bold=True); _track(eir, 2.4)
         imgs_raw = [b for b in (sl.get("images") or []) if b] or ([sl["img_bytes"]] if sl.get("img_bytes") else [])
         meta_raw = sl.get("image_src") or []  # подпись (что это) + источник (книга), выровнены с images
         # Проверяем и перекодируем каждую картинку. Битые/неподдерживаемые отбрасываем —
@@ -238,18 +277,16 @@ def assemble_themed(title: str, subtitle: str, slides: list[dict],
             v = _prep_image(b)
             if v:
                 imgs.append((v[0], v[1], meta_raw[i] if i < len(meta_raw) else {}))
-        body_w = 6.9 if imgs else 10.5
-        htf = _tb(s, 0.7, 0.62, body_w, 1.0, MSO_ANCHOR.MIDDLE)
-        htf.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE  # длинный заголовок ужмётся, не наедет на список
+        htf = _tb(s, 0.9, 0.66, PW - 1.8, 0.78, MSO_ANCHOR.TOP)       # заголовок (белым, в полосе)
+        htf.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE  # длинный заголовок ужмётся, не вылезет из полосы
         title_txt = sl.get("title") or " "
         hsize = 28 if len(title_txt) <= 52 else (23 if len(title_txt) <= 82 else 19)
-        hr = htf.paragraphs[0].add_run(); hr.text = title_txt; _font(hr, HEAD, hsize, INK, bold=True)
-        _rect(s, 0.72, 1.68, 1.1, 0.07, accent, MSO_SHAPE.ROUNDED_RECTANGLE, round_adj=0.5)
+        hr = htf.paragraphs[0].add_run(); hr.text = title_txt; _font(hr, HEAD, hsize, WHITE, bold=True)
         bl = [b for b in (sl.get("bullets") or []) if b.strip()] or [" "]
-        _bullets(s, 0.7, 2.05, body_w, 4.55, bl, accent)
         if imgs:
+            _num_cards(s, 0.9, 1.95, 6.95, PH - 1.95 - 0.7, bl, accent)
             data0, ar0, m0 = imgs[0]
-            _photo_card(s, 8.0, 1.75, 4.6, 3.95, data0, ar0)
+            _photo_card(s, 8.2, 1.9, 4.25, 3.75, data0, ar0)
             # подпись под картинкой: что это (caption) + из какой книги (source)
             cap = (m0.get("caption") or "").strip()
             src = (m0.get("source") or "").strip()
@@ -257,11 +294,12 @@ def assemble_themed(title: str, subtitle: str, slides: list[dict],
             if src:
                 cline = (cap + " — " if cap else L["src"] + ": ") + src
             if cline:
-                ctf = _tb(s, 8.0, 5.82, 4.6, 0.95); ctf.word_wrap = True
+                ctf = _tb(s, 8.2, 5.78, 4.25, 0.95); ctf.word_wrap = True
                 cr = ctf.paragraphs[0].add_run(); cr.text = cline[:150]
                 cr.font.italic = True; _font(cr, SANS, 10, MUTED)
-        _rect(s, 0.7, PH - 0.62, PW - 1.4, 0.012, HAIR)
-        ft = _tb(s, 0.7, PH - 0.55, PW - 1.4, 0.4).paragraphs[0].add_run()
+        else:
+            _num_cards(s, 0.9, 1.95, PW - 1.8, PH - 1.95 - 0.7, bl, accent)
+        ft = _tb(s, 0.9, PH - 0.5, PW - 1.8, 0.4).paragraphs[0].add_run()
         ft.text = "TestRoom"; _font(ft, SANS, 9, MUTED)
 
     # ---- слайд «Литература» (список книг-источников со ссылками) ----
@@ -272,17 +310,16 @@ def assemble_themed(title: str, subtitle: str, slides: list[dict],
             uniq.append(src)
     if uniq:
         sr = prs.slides.add_slide(blank); _bg(sr)
-        _rect(sr, 0, 0, 0.14, PH, accent)
-        htf = _tb(sr, 0.7, 0.62, PW - 1.4, 1.0, MSO_ANCHOR.MIDDLE)
-        hr = htf.paragraphs[0].add_run(); hr.text = "📚 " + L["refs"]; _font(hr, HEAD, 28, INK, bold=True)
-        _rect(sr, 0.72, 1.68, 1.1, 0.07, accent, MSO_SHAPE.ROUNDED_RECTANGLE, round_adj=0.5)
-        ltf = _tb(sr, 0.7, 2.1, PW - 1.4, PH - 2.9); ltf.word_wrap = True
+        _rect(sr, 0, 0, PW, 1.5, accent)
+        htf = _tb(sr, 0.9, 0.0, PW - 1.8, 1.5, MSO_ANCHOR.MIDDLE)
+        hr = htf.paragraphs[0].add_run(); hr.text = "📚 " + L["refs"]; _font(hr, HEAD, 28, WHITE, bold=True)
+        ltf = _tb(sr, 0.9, 2.0, PW - 1.8, PH - 2.7); ltf.word_wrap = True
         for i, src in enumerate(uniq[:14], 1):
             p = ltf.paragraphs[0] if i == 1 else ltf.add_paragraph()
             p.space_after = Pt(7)
             nr = p.add_run(); nr.text = f"{i}. "; _font(nr, SANS, 15, accent, bold=True)
             tr = p.add_run(); tr.text = src[:180]; _font(tr, SANS, 15, BODY)
-        ft = _tb(sr, 0.7, PH - 0.55, PW - 1.4, 0.4).paragraphs[0].add_run()
+        ft = _tb(sr, 0.9, PH - 0.5, PW - 1.8, 0.4).paragraphs[0].add_run()
         ft.text = "TestRoom"; _font(ft, SANS, 9, MUTED)
 
     buf = io.BytesIO(); prs.save(buf)
