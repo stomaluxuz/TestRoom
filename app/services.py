@@ -258,7 +258,7 @@ async def ai_chat(db: AsyncSession, user: User, messages: list[dict], lang: str 
             topic = str(inp.get("topic") or "").strip()
             if not topic:
                 return "Нужна тема теста."
-            count = max(1, min(int(inp.get("count") or 10), 40))
+            count = max(1, min(int(inp.get("count") or 10), 150))
             c = await library_context(db, topic)
             await db.rollback()
             async with limits.gen_slot():

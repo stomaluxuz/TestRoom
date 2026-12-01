@@ -317,7 +317,7 @@ class TestGenIn(BaseModel):
     subject_id: int
     title: str = ""
     topic: str
-    count: int = Field(10, ge=1, le=40)
+    count: int = Field(10, ge=1, le=150)
     difficulty: str = "medium"
     lang: str = "ru"
 

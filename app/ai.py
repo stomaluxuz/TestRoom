@@ -699,19 +699,26 @@ async def generate_test_questions(
         raise _err("Напишите тему теста.")
     if context and len(context) > MAX_MATERIAL_CHARS:
         context = context[:MAX_MATERIAL_CHARS]
-    count = max(1, min(int(count or 10), 40))
-    collected = []
-    for attempt in range(3):
+    count = max(1, min(int(count or 10), 150))
+    # За ОДИН запрос просим не больше CHUNK вопросов: длинный ответ модель обрывает по max_tokens,
+    # поэтому большое число (до 150) набираем порциями за несколько проходов. Попыток хватает и на
+    # полный набор, и на дозапрос недостающих. Дедуп по тексту — чтобы на больших N не было повторов.
+    CHUNK = 40
+    max_attempts = max(3, (count + CHUNK - 1) // CHUNK + 4)
+    collected: list = []
+    seen: set[str] = set()
+    for attempt in range(max_attempts):
         need = count - len(collected)
         if need <= 0:
             break
+        ask_n = min(need, CHUNK)
         again = " Не повторяй уже заданные вопросы, придумай новые." if attempt else ""
         if strict and context:
             head = _material_block(context) if attempt == 0 else "Используй только присланный выше материал. "
             about = f"по теме «{topic}» " if topic else ""
             prompt = (
                 f"{head}"
-                f"Составь до {need} вопросов теста {about}СТРОГО по этому материалу. "
+                f"Составь до {ask_n} вопросов теста {about}СТРОГО по этому материалу. "
                 f"У каждого ровно 4 варианта, правильный один — отмечен звёздочкой. "
                 f"Если материала не хватает — сделай меньше, не выдумывай.{again}\n"
                 f"{_difficulty_instr(difficulty)}\n"
@@ -720,13 +727,20 @@ async def generate_test_questions(
         else:
             prompt = (
                 f"{_context_block(context) if attempt == 0 else ''}"
-                f"Составь РОВНО {need} вопросов теста по теме «{topic}». "
+                f"Составь РОВНО {ask_n} вопросов теста по теме «{topic}». "
                 f"У каждого ровно 4 варианта, правильный один — отмечен звёздочкой.{again}\n"
                 f"{_difficulty_instr(difficulty)}\n"
                 f"{_lang_instr(lang)}"
             )
         text = await _ask(SYSTEM_TEST, prompt, max_tokens=8000)
-        collected += parse_text(text).questions
+        before = len(collected)
+        for q in parse_text(text).questions:
+            key = " ".join((q.text or "").lower().split())
+            if key and key not in seen:
+                seen.add(key)
+                collected.append(q)
+        if len(collected) == before:
+            break  # проход не дал НИ одного нового вопроса — дальше жечь токены смысла нет
     collected = collected[:count]
     # Программный балансир: убираем «правильный ответ = самый длинный» (промпту модель не верна).
     try:

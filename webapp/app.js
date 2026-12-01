@@ -2216,7 +2216,7 @@ async function testAiScreen(params = {}) {
   let subjects = [];
   try { subjects = await api("/api/teacher/subjects"); } catch (e) { return toast(e.message); }
   const picker = subjectPicker(subjects, params);
-  const counts = [5, 10, 15, 20, 30];
+  const counts = [5, 10, 15, 20, 30, 50, 75, 100, 150];
   const diffs = [["easy", t("diff_easy")], ["medium", t("diff_medium")], ["hard", t("diff_hard")]];
   render(`
     ${langBar()}
