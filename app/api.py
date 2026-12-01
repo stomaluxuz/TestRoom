@@ -658,6 +658,13 @@ def create_app() -> FastAPI:
         from . import limits
         from .ai import generate_test_questions
         svc.require_teacher(user)
+        # Большие тесты (> free_max_questions) — только Pro/Pro+ (и админ). Серверная проверка:
+        # UI прячет большие варианты у бесплатных, но на всякий случай гейтим и тут.
+        is_paid = user.is_pro or user.is_pro_plus or user.id in settings.admin_ids
+        if not is_paid and body.count > settings.free_max_questions:
+            raise svc.ServiceError(
+                f"До {settings.free_max_questions} вопросов на бесплатном тарифе. "
+                f"Больше (до 150) — с Pro или Pro+.", 403)
         topic = (body.topic or "").strip()
         if not topic:
             raise svc.ServiceError("Напишите тему теста.")

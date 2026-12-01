@@ -128,6 +128,8 @@ class Settings:
     free_max_students: int = field(default_factory=lambda: int(os.getenv("FREE_MAX_STUDENTS", "30")))
     # Сколько презентаций в НЕДЕЛЮ можно создать бесплатному преподавателю (0 — без ограничения).
     free_max_pres_per_week: int = field(default_factory=lambda: int(os.getenv("FREE_MAX_PRES_PER_WEEK", "1")))
+    # Максимум вопросов в ИИ-тесте на бесплатном тарифе. Больше (до 150) — только Pro/Pro+.
+    free_max_questions: int = field(default_factory=lambda: int(os.getenv("FREE_MAX_QUESTIONS", "30")))
     # Часовой пояс для границы «дня» (Узбекистан = UTC+5).
     tz_offset_hours: int = field(default_factory=lambda: int(os.getenv("TZ_OFFSET_HOURS", "5")))
 
