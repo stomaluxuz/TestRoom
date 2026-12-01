@@ -234,9 +234,14 @@ _T = {
         "en": "📄 Got the material ({n} characters) — I'll build the test strictly from it. In which <b>language</b>?",
     },
     "t_count_q": {
-        "ru": "Сколько вопросов сделать? Напишите число (например 10, максимум 40).",
-        "uz": "Nechta savol tuzay? Son yozing (masalan 10, ko'pi bilan 40).",
-        "en": "How many questions? Type a number (e.g. 10, max 40).",
+        "ru": "Сколько вопросов сделать? Напишите число (например 10).\nДо 30 — бесплатно, до 150 — с Pro/Pro+.",
+        "uz": "Nechta savol tuzay? Son yozing (masalan 10).\n30 tagacha — bepul, 150 tagacha — Pro/Pro+ bilan.",
+        "en": "How many questions? Type a number (e.g. 10).\nUp to 30 free, up to 150 with Pro/Pro+.",
+    },
+    "t_count_pro": {
+        "ru": "На бесплатном тарифе — до {max} вопросов. Больше (до 150) — с Pro или Pro+.\nВведите число до {max}.",
+        "uz": "Bepul tarifda — {max} tagacha savol. Ko'proq (150 gacha) — Pro yoki Pro+ bilan.\n{max} gacha son kiriting.",
+        "en": "On the free plan — up to {max} questions. More (up to 150) — with Pro or Pro+.\nEnter a number up to {max}.",
     },
     "t_difficulty_q": {
         "ru": "Какая <b>сложность</b> теста?\n\n🟢 Лёгкий — базовые факты\n"

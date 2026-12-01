@@ -534,7 +534,7 @@ async def make_test_count(message: Message, state: FSMContext):
     digits = "".join(ch for ch in message.text if ch.isdigit())
     if not digits:
         return await _say(message, L("num_prompt", ui))
-    n = max(1, min(int(digits), 40))
+    n = max(1, min(int(digits), 150))
     topic, lang = data.get("topic", ""), data.get("lang", "ru")
     material = data.get("material", "")
     strict = bool(data.get("strict"))
@@ -543,6 +543,11 @@ async def make_test_count(message: Message, state: FSMContext):
     async with dbmod.SessionLocal() as db:
         user = await svc.get_or_create_user(db, message.from_user.id, message.from_user.username)
         is_teacher = user.is_teacher
+        # Большие тесты (> free_max_questions) — только Pro/Pro+ (и админ). Остаёмся в состоянии
+        # ввода числа: пользователь может сразу ввести меньшее число без перезапуска мастера.
+        is_paid = user.is_pro or user.is_pro_plus or user.id in settings.admin_ids
+        if not is_paid and n > settings.free_max_questions:
+            return await _say(message, L("t_count_pro", ui).format(max=settings.free_max_questions))
         try:
             charged = await svc.charge_feature(db, user, "test")
         except svc.ServiceError as e:
