@@ -129,47 +129,31 @@ def _mix(c, f, toward=(255, 255, 255)):
 
 
 def _num_cards(s, x, y, w, h, bullets, accent):
-    """Пункты как пронумерованные белые карточки (число в акцентном кружке). Высота карточек
-    адаптивна под количество (1..7), текст по центру по вертикали.
+    """Пункты ОДНИМ текст-блоком: каждый пункт — абзац с цветным номером-префиксом «1.».
 
-    ВАЖНО для совместимости рендереров (превью Telegram, не только PowerPoint): текст пункта
-    пишем ВНУТРЬ самой карточки (через левый отступ под кружок), а номер — ВНУТРЬ кружка. Без
-    «плавающих» текст-блоков поверх фигур — иначе некоторые рендереры их выбрасывают (пропадали
-    цифры и текст). Текст и номер теперь жёстко привязаны к фигурам и видны везде одинаково."""
+    Главное — совместимость со ВСЕМИ рендерерами (Telegram, iOS-просмотрщик, PowerPoint,
+    Google Slides), а не только LibreOffice. Прошлые версии клали текст ВНУТРЬ фигур (карточка,
+    кружок) и делали много мелких наложенных блоков — телефонные просмотрщики часть выбрасывали
+    (пустые рамки, пропавшие цифры) и не переносили строки (текст лез под фото). Теперь:
+      • НИКАКОГО текста внутри фигур и НИКАКИХ мелких наложенных блоков;
+      • весь текст — в ОДНОМ обычном текст-блоке (его рисуют все рендереры, с переносом);
+      • сзади — ОДНА светлая подложка + тонкая акцентная полоса слева (две фигуры на весь блок,
+        а не по 3 на каждый пункт) — так «карточное» ощущение остаётся, а ломаться нечему."""
     items = [b for b in bullets if b and b.strip()][:7] or [" "]
     n = len(items)
-    gap = 0.16 if n <= 5 else 0.12
-    ch = max(0.5, (h - gap * (n - 1)) / n)
-    fs = 16 if n <= 4 else (14 if n <= 5 else 13)
-    numr = min(0.56, ch * 0.74)
+    fs = 16 if n <= 4 else (15 if n <= 5 else 13)
+    # одна подложка под весь список (а не N карточек) + акцентная полоса слева
+    panel = _rect(s, x, y, w, h, WHITE, MSO_SHAPE.ROUNDED_RECTANGLE, round_adj=min(0.5, 0.11 / h))
+    _soft_shadow(panel, blur=75000, dist=26000, alpha=13000)
+    _rect(s, x, y + 0.12, 0.09, h - 0.24, accent, MSO_SHAPE.ROUNDED_RECTANGLE, round_adj=0.5)
+    tf = _tb(s, x + 0.42, y + 0.18, w - 0.72, h - 0.36, MSO_ANCHOR.MIDDLE)
+    tf.word_wrap = True
+    sp_after = 12 if n <= 4 else (8 if n <= 5 else 5)
     for i, b in enumerate(items):
-        cy = y + i * (ch + gap)
-        # карточка + текст пункта ВНУТРИ неё (левый отступ оставляет место под кружок-номер)
-        card = _rect(s, x, cy, w, ch, WHITE, MSO_SHAPE.ROUNDED_RECTANGLE,
-                     round_adj=min(0.5, 0.13 / ch))
-        _soft_shadow(card, blur=60000, dist=22000, alpha=15000)
-        ctf = card.text_frame
-        ctf.word_wrap = True
-        ctf.auto_size = MSO_AUTO_SIZE.NONE
-        ctf.vertical_anchor = MSO_ANCHOR.MIDDLE
-        ctf.margin_left = Inches(0.3 + numr + 0.3)
-        ctf.margin_right = Inches(0.22)
-        ctf.margin_top = Inches(0.04); ctf.margin_bottom = Inches(0.04)
-        cp = ctf.paragraphs[0]; cp.line_spacing = 1.05; cp.alignment = PP_ALIGN.LEFT
-        cr = cp.add_run(); cr.text = b; _font(cr, SANS, fs, BODY)
-        # кружок + номер ВНУТРИ кружка
-        ox = x + 0.3
-        oy = cy + (ch - numr) / 2.0
-        ov = _rect(s, ox, oy, numr, numr, accent, MSO_SHAPE.OVAL)
-        otf = ov.text_frame
-        otf.word_wrap = False
-        otf.auto_size = MSO_AUTO_SIZE.NONE
-        otf.vertical_anchor = MSO_ANCHOR.MIDDLE
-        otf.margin_left = otf.margin_right = 0
-        otf.margin_top = otf.margin_bottom = 0
-        op = otf.paragraphs[0]; op.alignment = PP_ALIGN.CENTER
-        nr = op.add_run(); nr.text = str(i + 1)
-        _font(nr, HEAD, int(numr * 26), WHITE, bold=True)
+        p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+        p.line_spacing = 1.08; p.space_before = Pt(0); p.space_after = Pt(sp_after)
+        rn = p.add_run(); rn.text = f"{i + 1}.  "; _font(rn, HEAD, fs + 1, accent, bold=True)
+        rt = p.add_run(); rt.text = b; _font(rt, SANS, fs, BODY)
 
 
 def _eyebrow(tf, text, accent):
