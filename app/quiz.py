@@ -7,6 +7,7 @@ Realtime делается опросом (polling): клиент тянет со
 в эндпоинте (вне удержания единственного соединения с БД)."""
 from __future__ import annotations
 
+import random
 import secrets
 from datetime import datetime
 
@@ -88,10 +89,22 @@ async def create_game(
         raise ServiceError("Не удалось собрать вопросы для куиза, попробуйте другую тему.")
     seconds = max(MIN_SECONDS, min(int(seconds or 20), MAX_SECONDS))
     pin = await _gen_pin(db)
+    # Перемешиваем варианты в КАЖДОМ вопросе, чтобы правильный был на СЛУЧАЙНОЙ позиции.
+    # Иначе ИИ часто ставит его на одно место → в Kahoot-режиме все правильные одного цвета
+    # (у нас выходили синими) и легко угадывать «по позиции», не читая. Индекс correct обновляем.
+    shuffled = []
+    for q in questions[:MAX_QUESTIONS]:
+        opts = list(q.get("options") or [])
+        ci = int(q.get("correct", -1))
+        if 0 <= ci < len(opts):
+            correct_text = opts[ci]
+            random.shuffle(opts)
+            q = {**q, "options": opts, "correct": opts.index(correct_text)}
+        shuffled.append(q)
     game = QuizGame(
         host_id=host.id, pin=pin, topic=(topic or "").strip()[:300],
         lang=lang if lang in ("ru", "uz", "en") else "ru",
-        seconds=seconds, auto=bool(auto), questions=questions[:MAX_QUESTIONS],
+        seconds=seconds, auto=bool(auto), questions=shuffled,
         phase="lobby", current_index=-1,
     )
     db.add(game)
