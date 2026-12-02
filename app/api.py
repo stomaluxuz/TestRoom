@@ -143,7 +143,7 @@ async def _run_presentation(uid, target_id, topic, lang, slides, author_name, gr
     слайды → .pptx → отправка в чат с ботом. При сбое — возврат средств и уведомление."""
     from . import limits
     from .ai import generate_slides
-    from .present import build_presentation
+    from .present import build_presentation_both
     from .present import parse as _parse
 
     try:
@@ -162,7 +162,8 @@ async def _run_presentation(uid, target_id, topic, lang, slides, author_name, gr
             author = f"{by}: {author_name} · {grp} {group}" if (author_name or group) else ""
             final = f"{clean_title}\n{author}\n\n{slides_part}"
             async with limits.timing("photos+build"):
-                name, blob = await build_presentation(final, max_per_slide=2, sources=ctx.get("sources"), lang=lang)
+                pptx_name, pptx_blob, pdf_name, pdf_blob = await build_presentation_both(
+                    final, max_per_slide=2, sources=ctx.get("sources"), lang=lang)
         if bot_ref.bot is not None:
             from aiogram.types import BufferedInputFile
             src = ""
@@ -170,8 +171,16 @@ async def _run_presentation(uid, target_id, topic, lang, slides, author_name, gr
                 src = "\nПо материалам: " + "; ".join(ctx["sources"][:3])
             cap = {"ru": "Готовая презентация ✅ Тема: ", "uz": "Tayyor taqdimot ✅ Mavzu: ",
                    "en": "Presentation ready ✅ Topic: "}.get(lang, "Готовая презентация ✅ Тема: ")
+            pptx_note = {"ru": "🖥 Та же презентация в .pptx — для редактирования.",
+                         "uz": "🖥 Shu taqdimotning .pptx versiyasi — tahrirlash uchun.",
+                         "en": "🖥 The same presentation as .pptx — for editing."}.get(
+                             lang, "🖥 Та же презентация в .pptx — для редактирования.")
+            # PDF (для просмотра — везде одинаково) + .pptx (для редактирования)
             await bot_ref.bot.send_document(
-                target_id, BufferedInputFile(blob, name), caption=f"{cap}{topic}.{src}", parse_mode=None,
+                target_id, BufferedInputFile(pdf_blob, pdf_name), caption=f"{cap}{topic}.{src}", parse_mode=None,
+            )
+            await bot_ref.bot.send_document(
+                target_id, BufferedInputFile(pptx_blob, pptx_name), caption=pptx_note, parse_mode=None,
             )
     except Exception:
         log.exception("Фоновая генерация презентации не удалась")

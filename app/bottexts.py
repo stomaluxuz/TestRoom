@@ -352,9 +352,14 @@ _T = {
         "en": "⏳ Generating the presentation and picking photos…",
     },
     "p_result_caption": {
-        "ru": "Готовая презентация ✅ Тема: {topic}.{paid} Откройте в PowerPoint / Google Slides.{src}",
-        "uz": "Tayyor taqdimot ✅ Mavzu: {topic}.{paid} PowerPoint / Google Slides'da oching.{src}",
-        "en": "Presentation ready ✅ Topic: {topic}.{paid} Open in PowerPoint / Google Slides.{src}",
+        "ru": "Готовая презентация ✅ Тема: {topic}.{paid} PDF — открывается одинаково везде.{src}",
+        "uz": "Tayyor taqdimot ✅ Mavzu: {topic}.{paid} PDF — hamma joyda bir xil ochiladi.{src}",
+        "en": "Presentation ready ✅ Topic: {topic}.{paid} PDF — opens the same everywhere.{src}",
+    },
+    "p_file_pptx": {
+        "ru": "🖥 Та же презентация в .pptx — для редактирования (PowerPoint / Google Slides).",
+        "uz": "🖥 Shu taqdimotning .pptx versiyasi — tahrirlash uchun (PowerPoint / Google Slides).",
+        "en": "🖥 The same presentation as .pptx — for editing (PowerPoint / Google Slides).",
     },
 
     # ---- Баланс и пополнение ----

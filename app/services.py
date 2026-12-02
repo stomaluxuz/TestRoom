@@ -251,8 +251,14 @@ async def ai_chat(db: AsyncSession, user: User, messages: list[dict], lang: str 
             await db.rollback()
             async with limits.gen_slot():
                 body = await ai.generate_slides(topic, slides=slides, lang=lang, context=c.get("context", ""))
-                fname, blob = await present.build_presentation(body, max_per_slide=2, sources=c.get("sources"), lang=lang)
-            await send_file(fname, blob, f"🖥 {topic}")
+                pptx_name, pptx_blob, pdf_name, pdf_blob = await present.build_presentation_both(
+                    body, max_per_slide=2, sources=c.get("sources"), lang=lang)
+            pptx_note = {"ru": "🖥 Та же презентация в .pptx — для редактирования.",
+                         "uz": "🖥 Shu taqdimotning .pptx versiyasi — tahrirlash uchun.",
+                         "en": "🖥 The same presentation as .pptx — for editing."}.get(
+                             lang, "🖥 Та же презентация в .pptx — для редактирования.")
+            await send_file(pdf_name, pdf_blob, f"🖥 {topic}")   # PDF — для просмотра (везде одинаково)
+            await send_file(pptx_name, pptx_blob, pptx_note)      # .pptx — для редактирования
             return f"Презентация «{topic}» ({slides} сл.) отправлена в бот."
         if name == "create_test":
             topic = str(inp.get("topic") or "").strip()

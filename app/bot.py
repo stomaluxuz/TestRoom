@@ -43,7 +43,7 @@ from .parsers import (
 )
 from .ai import generate_referat, generate_slides, generate_test_questions
 from .present import (
-    PRESENT_EXAMPLE, build_presentation, build_pptx, build_referat_docx, build_test_docx,
+    PRESENT_EXAMPLE, build_presentation, build_presentation_both, build_pptx, build_referat_docx, build_test_docx,
 )
 from .universities import UNIVERSITIES
 from . import limits
@@ -781,7 +781,8 @@ async def make_pres_count(message: Message, state: FSMContext):
             author = f"{by}: {fio} · {grp} {group}" if (fio or group) else ""
             final = f"{clean_title}\n{author}\n\n{slides_part}"
             async with limits.timing("photos+build"):
-                name, blob = await build_presentation(final, max_per_slide=2, sources=ctx.get("sources"))
+                pptx_name, pptx_blob, pdf_name, pdf_blob = await build_presentation_both(
+                    final, max_per_slide=2, sources=ctx.get("sources"), lang=lang)
     except Exception as e:
         # вернуть деньги и снять резерв презентации при ЛЮБОМ сбое (сеть/SDK/парсинг)
         is_svc = isinstance(e, svc.ServiceError)
@@ -801,11 +802,17 @@ async def make_pres_count(message: Message, state: FSMContext):
     except Exception:
         pass
     paid = L("paid_note", ui).format(amount=_money(charged)) if charged else ""
+    # PDF — основной файл для просмотра (рисуется одинаково во всех просмотрщиках), с полной
+    # подписью; следом .pptx для редактирования. Так пользователь ничего не теряет.
     await message.answer_document(
-        BufferedInputFile(blob, name),
+        BufferedInputFile(pdf_blob, pdf_name),
         caption=L("p_result_caption", ui).format(
             topic=escape(topic), paid=paid, src=_rag_note(ctx, ui)
         ),
+    )
+    await message.answer_document(
+        BufferedInputFile(pptx_blob, pptx_name),
+        caption=L("p_file_pptx", ui),
     )
     await _sweep(message.bot, message.chat.id)  # убираем служебную переписку, файл остаётся
 
@@ -1465,15 +1472,21 @@ async def present_ai_build(cb: CallbackQuery, state: FSMContext, bot: Bot):
             async with limits.timing("text"):
                 text = await generate_slides(topic, lang=lang, context=ctx["context"])
             async with limits.timing("photos+build"):
-                name, data2 = await build_presentation(text, max_per_slide=2, sources=ctx.get("sources"))
+                pptx_name, pptx_blob, pdf_name, pdf_blob = await build_presentation_both(
+                    text, max_per_slide=2, sources=ctx.get("sources"), lang=lang)
     except svc.ServiceError as e:
         async with dbmod.SessionLocal() as db:
             u = await svc.get_or_create_user(db, cb.from_user.id, cb.from_user.username)
             await svc.release_presentation(db, u)
         return await cb.message.answer("❌ " + escape(e.message))
+    # PDF (для просмотра) + .pptx (для редактирования), подписи мультиязычные
     await cb.message.answer_document(
-        BufferedInputFile(data2, name),
-        caption="Готовая презентация ✅ Проверьте содержание и при желании поправьте в PowerPoint / Google Slides." + _rag_note(ctx, lang),
+        BufferedInputFile(pdf_blob, pdf_name),
+        caption=L("p_result_caption", lang).format(topic=escape(topic), paid="", src=_rag_note(ctx, lang)),
+    )
+    await cb.message.answer_document(
+        BufferedInputFile(pptx_blob, pptx_name),
+        caption=L("p_file_pptx", lang),
     )
     await _sweep(bot, cb.message.chat.id)  # убираем служебную переписку, файл остаётся
 

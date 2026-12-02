@@ -441,17 +441,12 @@ def build_doc_docx(title: str, text: str) -> tuple[str, bytes]:
     return f"{safe[:50]}.docx", buf.getvalue()
 
 
-async def build_presentation(
-    text: str, *, domain: str | None = None, max_per_slide: int = 1,
-    sources: list[str] | None = None, style: str = "modern", lang: str = "ru"
-) -> tuple[str, bytes]:
-    """С фото: для слайдов с запросом IMG собирает кандидатов из нескольких источников
-    (по сфере темы) и выбирает лучшую картинку зрением Claude. Источник выверенных,
-    переиспользуемых изображений — только CC/public domain (презентации раздаются студентам).
-
-    domain: 'medical' | 'humanities' | 'general'; None — определить автоматически по тексту.
-    max_per_slide: сколько фото максимум на слайд (1–2).
-    sources: названия материалов библиотеки (RAG) — проставятся на слайдах как источник."""
+async def _prepare_slides(
+    text: str, *, domain: str | None = None, max_per_slide: int = 1, lang: str = "ru"
+):
+    """Парсинг текста слайдов + подбор фото (ОДИН раз). Возвращает (title, subtitle, slides).
+    Фото для слайдов с запросом IMG берём из нескольких источников (по сфере темы) и выбираем
+    лучшую зрением Claude. Источник — только CC/public domain (презентации раздают студентам)."""
     import httpx
 
     from .images import detect_domain, illustrate_slides
@@ -464,8 +459,36 @@ async def build_presentation(
             domain = detect_domain(probe)
         async with httpx.AsyncClient(follow_redirects=True) as client:
             await illustrate_slides(slides, domain, client, max_per_slide=max_per_slide, lang=lang)
+    return title, subtitle, slides
+
+
+async def build_presentation(
+    text: str, *, domain: str | None = None, max_per_slide: int = 1,
+    sources: list[str] | None = None, style: str = "modern", lang: str = "ru"
+) -> tuple[str, bytes]:
+    """Собрать .pptx (с фото). domain: 'medical'|'humanities'|'general'; None — авто.
+    max_per_slide: фото на слайд (1–2). sources: материалы библиотеки (RAG) → подпись-источник."""
+    title, subtitle, slides = await _prepare_slides(
+        text, domain=domain, max_per_slide=max_per_slide, lang=lang)
     from . import themes  # тематическое оформление: цвет подбирается авто по теме + бренд TestRoom
     # Сборка .pptx (python-pptx) — тяжёлая синхронная работа; уводим в поток, чтобы не
     # блокировать event loop (иначе на время сборки «подвисают» бот и приложение для всех).
     return await asyncio.to_thread(
         themes.assemble_themed, title, subtitle, slides, sources=sources, lang=lang)
+
+
+async def build_presentation_both(
+    text: str, *, domain: str | None = None, max_per_slide: int = 1,
+    sources: list[str] | None = None, lang: str = "ru"
+) -> tuple[str, bytes, str, bytes]:
+    """Собрать СРАЗУ .pptx (для редактирования) и .pdf (для просмотра — надёжно во всех
+    просмотрщиках, включая превью Telegram/iOS) из ОДНИХ данных: фото подбираются один раз.
+    Возвращает (pptx_name, pptx_bytes, pdf_name, pdf_bytes)."""
+    title, subtitle, slides = await _prepare_slides(
+        text, domain=domain, max_per_slide=max_per_slide, lang=lang)
+    from . import slides_pdf, themes
+    pptx_name, pptx_blob = await asyncio.to_thread(
+        themes.assemble_themed, title, subtitle, slides, sources=sources, lang=lang)
+    pdf_name, pdf_blob = await asyncio.to_thread(
+        slides_pdf.build_pdf, title, subtitle, slides, sources=sources, lang=lang)
+    return pptx_name, pptx_blob, pdf_name, pdf_blob
