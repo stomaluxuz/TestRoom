@@ -844,6 +844,7 @@ async def test_admin_daily_stats_users_and_presentations(db):
     assert len(users["series"]) == 7
     assert users["series"][-1]["date"] == svc._local_today().isoformat()  # последний день — сегодня
     assert users["today"] == 2 and users["total"] == 2
+    assert users["all_time"] == 2  # общее число пользователей за всё время
 
     pres = await svc.admin_daily_stats(db, "presentations", days=7)
     assert pres["today"] == 2 and pres["total"] == 2

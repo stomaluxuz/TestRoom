@@ -1815,6 +1815,9 @@ async def admin_daily_stats(db: AsyncSession, metric: str, days: int = 30) -> di
     # презентаций нет (они создавались до появления журнала событий), но итог известен.
     if metric == "presentations":
         result["all_time"] = await db.scalar(select(func.coalesce(func.sum(User.pres_total), 0)))
+    elif metric == "users":
+        # Общее число пользователей за всё время (детализация по дням — только за период).
+        result["all_time"] = await db.scalar(select(func.count()).select_from(User)) or 0
     return result
 
 
