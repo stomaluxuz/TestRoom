@@ -112,6 +112,7 @@ const T = {
     t_by_manual: "Вручную", t_by_manual_sub: "Добавлять самому", t_by_file: "Загрузить файл", t_by_file_sub: "docx / xlsx / txt",
     gen_test_topic: "Тема теста", gen_count: "Сколько вопросов", gen_difficulty: "Сложность",
     q_pro_hint: "Больше 30 вопросов — с Pro или Pro+",
+    gen_lang: "Язык теста",
     diff_easy: "Лёгкий", diff_medium: "Средний", diff_hard: "Сложный", gen_btn: "🤖 Сгенерировать", gen_wait: "ИИ пишет вопросы…",
     create_btn2: "Создать и наполнить",
     tab_home: "Главная", tab_games: "Игры", tab_library: "Библиотека", tab_profile: "Профиль",
@@ -243,6 +244,7 @@ const T = {
     t_by_manual: "Qo'lda", t_by_manual_sub: "O'zingiz qo'shasiz", t_by_file: "Fayl yuklash", t_by_file_sub: "docx / xlsx / txt",
     gen_test_topic: "Test mavzusi", gen_count: "Savollar soni", gen_difficulty: "Qiyinlik",
     q_pro_hint: "30 dan ortiq savol — Pro yoki Pro+ bilan",
+    gen_lang: "Test tili",
     diff_easy: "Oson", diff_medium: "O'rta", diff_hard: "Qiyin", gen_btn: "🤖 Yaratish", gen_wait: "AI savollarni yozmoqda…",
     create_btn2: "Yaratish va to'ldirish",
     tab_home: "Asosiy", tab_games: "O'yinlar", tab_library: "Kutubxona", tab_profile: "Profil",
@@ -374,6 +376,7 @@ const T = {
     t_by_manual: "Manually", t_by_manual_sub: "Add them yourself", t_by_file: "Upload file", t_by_file_sub: "docx / xlsx / txt",
     gen_test_topic: "Test topic", gen_count: "How many questions", gen_difficulty: "Difficulty",
     q_pro_hint: "More than 30 questions — with Pro or Pro+",
+    gen_lang: "Test language",
     diff_easy: "Easy", diff_medium: "Medium", diff_hard: "Hard", gen_btn: "🤖 Generate", gen_wait: "AI is writing questions…",
     create_btn2: "Create and fill",
     tab_home: "Home", tab_games: "Games", tab_library: "Library", tab_profile: "Profile",
@@ -2234,6 +2237,12 @@ async function testAiScreen(params = {}) {
       ${paidPlan ? "" : `<div class="muted small" style="margin-top:4px">${t("q_pro_hint")}</div>`}
       <label>${t("gen_difficulty")}</label>
       <select id="diff">${diffs.map(([v, l], i) => `<option value="${v}" ${i === 1 ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <label>${t("gen_lang")}</label>
+      <select id="tlang">
+        <option value="ru" ${LANG === "ru" ? "selected" : ""}>Русский</option>
+        <option value="uz" ${LANG === "uz" ? "selected" : ""}>O'zbekcha</option>
+        <option value="en" ${LANG === "en" ? "selected" : ""}>English</option>
+      </select>
       <button class="btn" id="go">${t("gen_btn")}</button>
     </div>
   `);
@@ -2248,7 +2257,8 @@ async function testAiScreen(params = {}) {
       const r = await api("/api/teacher/tests/generate", { json: {
         subject_id, topic, title: topic,
         count: +document.getElementById("count").value,
-        difficulty: document.getElementById("diff").value, lang: LANG,
+        difficulty: document.getElementById("diff").value,
+        lang: document.getElementById("tlang").value || LANG,
       } });
       haptic("success");
       go(editorScreen, { id: r.test_id }, true);
