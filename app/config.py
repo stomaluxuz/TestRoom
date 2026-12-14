@@ -64,6 +64,13 @@ class Settings:
     voyage_api_key: str = field(default_factory=lambda: os.getenv("VOYAGE_API_KEY", ""))
     voyage_model: str = field(default_factory=lambda: os.getenv("VOYAGE_MODEL", "voyage-3.5-lite"))
 
+    # Видео-презентации: озвучка + клон голоса (NeuronAI). Пусто — фича выключена (кнопка скрыта).
+    neuronai_api_key: str = field(default_factory=lambda: os.getenv("NEURONAI_API_KEY", ""))
+    neuronai_base: str = field(default_factory=lambda: os.getenv("NEURONAI_BASE", "https://my.neuronai.uz/api/v1"))
+    # Параметры сборки видео (лёгкие под 1 ГБ VPS): разрешение, лимит слайдов/длины, очередь=1.
+    videopres_height: int = field(default_factory=lambda: int(os.getenv("VIDEOPRES_HEIGHT", "720")))
+    videopres_max_slides: int = field(default_factory=lambda: int(os.getenv("VIDEOPRES_MAX_SLIDES", "12")))
+
     # Генерация песен (по умолчанию fal.ai — оплата по факту, без месячного минимума).
     # Пусто — услуга «Песня» выключена (кнопка скрыта, списаний нет).
     song_api_key: str = field(default_factory=lambda: os.getenv("SONG_API_KEY", "") or os.getenv("FAL_KEY", ""))

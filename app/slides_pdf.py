@@ -208,16 +208,17 @@ def _references(accent, uniq, L) -> Image.Image:
     return img.convert("RGB")
 
 
-def build_pdf(title: str, subtitle: str, slides: list[dict],
-              sources: list[str] | None = None, theme: str | None = None,
-              lang: str = "ru") -> tuple[str, bytes]:
-    """Собирает презентацию как PDF (каждый слайд — картинка). Вход — как у assemble_themed."""
+def render_slides(title: str, subtitle: str, slides: list[dict],
+                  sources: list[str] | None = None, theme: str | None = None,
+                  lang: str = "ru", cover: bool = True, references: bool = True) -> list[Image.Image]:
+    """Рисует презентацию как СПИСОК картинок-слайдов (обложка + содержательные + литература).
+    Используется и для PDF, и для видео-презентации (каждый слайд — кадр ролика)."""
     key = theme or detect_theme(" ".join([title] + [s.get("title", "") for s in slides]))
     accent = _rgb(THEMES.get(key, THEMES["default"])[0])
     L = _L.get(lang, _L["ru"])
     sources = [s for s in (sources or []) if s]
 
-    pages: list[Image.Image] = [_cover(title, subtitle, accent, sources, L)]
+    pages: list[Image.Image] = [_cover(title, subtitle, accent, sources, L)] if cover else []
     for idx, sl in enumerate(slides, 1):
         imgs_raw = [b for b in (sl.get("images") or []) if b] or (
             [sl["img_bytes"]] if sl.get("img_bytes") else [])
@@ -240,14 +241,22 @@ def build_pdf(title: str, subtitle: str, slides: list[dict],
         bullets = [b for b in (sl.get("bullets") or []) if (b or "").strip()] or [" "]
         pages.append(_content(idx, sl.get("title") or " ", bullets, accent, photo, caption))
 
-    uniq: list[str] = []
-    for src in sources:
-        src = (src or "").strip()
-        if src and src not in uniq:
-            uniq.append(src)
-    if uniq:
-        pages.append(_references(accent, uniq, L))
+    if references:
+        uniq: list[str] = []
+        for src in sources:
+            src = (src or "").strip()
+            if src and src not in uniq:
+                uniq.append(src)
+        if uniq:
+            pages.append(_references(accent, uniq, L))
+    return pages
 
+
+def build_pdf(title: str, subtitle: str, slides: list[dict],
+              sources: list[str] | None = None, theme: str | None = None,
+              lang: str = "ru") -> tuple[str, bytes]:
+    """Собирает презентацию как PDF (каждый слайд — картинка). Вход — как у assemble_themed."""
+    pages = render_slides(title, subtitle, slides, sources=sources, theme=theme, lang=lang)
     buf = io.BytesIO()
     pages[0].save(buf, "PDF", save_all=True, append_images=pages[1:], resolution=96.0)
     safe = "".join(ch for ch in title if ch.isalnum() or ch in " -_").strip() or "presentation"

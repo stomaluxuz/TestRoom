@@ -149,6 +149,10 @@ async def test_quiz_endpoints_flow(client, monkeypatch):
         ]
 
     monkeypatch.setattr(aimod, "generate_test_questions", fake_gen)
+    # куиз перемешивает варианты (правильный на случайной позиции) — в тесте отключаем,
+    # чтобы порядок был детерминированным и проверки по индексам держались.
+    from app import quiz as quizmod
+    monkeypatch.setattr(quizmod.random, "shuffle", lambda seq: None)
 
     T = headers(ADMIN_ID)  # админ = преподаватель-ведущий
     r = await client.post("/api/quiz/create", headers=T, json={"topic": "Разное", "count": 5, "seconds": 20})

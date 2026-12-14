@@ -13,6 +13,13 @@ QS = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def _no_shuffle(monkeypatch):
+    # create_game перемешивает варианты (правильный на случайной позиции). В тестах фиксируем
+    # исходный порядок, чтобы проверки по индексам (correct=1) были детерминированными.
+    monkeypatch.setattr(quiz.random, "shuffle", lambda seq: None)
+
+
 async def _game(db, seconds=20):
     teacher = await make_teacher(db, 300, "Ведущий Куиза")
     game = await quiz.create_game(db, teacher, "Разное", "ru", QS, seconds)
