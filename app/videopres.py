@@ -79,10 +79,18 @@ def _narration(sl: dict) -> str:
     return " ".join(parts) or " "
 
 
-async def _run(cmd: list[str]) -> None:
+async def _run(cmd: list[str], *, timeout: float = 300.0) -> None:
     proc = await asyncio.create_subprocess_exec(
         *cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
-    _, err = await proc.communicate()
+    try:
+        _, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except asyncio.TimeoutError:  # защита: не висим вечно на кривом/огромном входе
+        try:
+            proc.kill()
+            await proc.wait()
+        except Exception:
+            pass
+        raise RuntimeError("ffmpeg: превышено время обработки")
     if proc.returncode != 0:
         raise RuntimeError(f"ffmpeg: {err.decode('utf-8', 'replace')[-400:]}")
 
@@ -234,6 +242,18 @@ def pdf_to_slides(pdf_bytes: bytes, *, max_slides: int, height: int) -> tuple[li
     return imgs, texts
 
 
+async def _normalize_corner(src: str, td: str, camh: int, *, max_sec: float = 25.0) -> str:
+    """Ужимает клип камеры ОДИН раз до размера уголка (высота camh, 30 fps, без звука, обрезка
+    по длине). Иначе наложение зацикливало бы большой клип в полном разрешении на всю
+    презентацию — это минуты CPU и риск OOM на маленьком VPS."""
+    out = os.path.join(td, "cam_norm.mp4")
+    await _run(["ffmpeg", "-y", "-t", f"{max_sec}", "-i", src, "-an",
+                "-vf", f"scale=-2:{camh}:force_original_aspect_ratio=decrease,fps=30,setsar=1",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "30", "-pix_fmt", "yuv420p",
+                "-movflags", "+faststart", out], timeout=180.0)
+    return out
+
+
 async def _silence(path: str, sec: float = 2.2) -> None:
     """Короткая тишина (для слайда без текста — чтобы он просто подержался на экране)."""
     await _run(["ffmpeg", "-y", "-f", "lavfi", "-t", f"{sec}", "-i",
@@ -315,13 +335,15 @@ async def build_from_images(slide_images: list[bytes], narrations: list[str], vo
                    "-f", "concat", "-safe", "0", "-i", os.path.join(td, "imgs.txt"),
                    "-i", voice]
             if corner_clip_path:
-                cmd += ["-stream_loop", "-1", "-i", corner_clip_path]
                 camh = int(H * 0.30) // 2 * 2
+                # ужимаем клип камеры заранее (до уголка) — тогда наложение дешёвое и не висит
+                cam_src = await _normalize_corner(corner_clip_path, td, camh)
+                cmd += ["-stream_loop", "-1", "-i", cam_src]
                 # fps=30 на фоне ОБЯЗАТЕЛЕН: слайды-картинки дают 1 кадр на слайд, а overlay
                 # синхронит выдачу по кадрам фона — без этого камера «замерзает» (как фото).
                 fc = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=decrease,"
                       f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30[bg];"
-                      f"[2:v]fps=30,scale=-2:{camh},setsar=1[cam];"
+                      f"[2:v]setsar=1[cam];"
                       f"[bg][cam]overlay=W-w-24:H-h-24:shortest=0[v]")
                 maps = ["-map", "[v]", "-map", "1:a"]
             else:
