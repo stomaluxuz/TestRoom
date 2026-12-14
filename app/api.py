@@ -198,6 +198,49 @@ async def _run_presentation(uid, target_id, topic, lang, slides, author_name, gr
                 pass
 
 
+async def _run_videopres(uid, target_id, topic, lang, slides_n, clip_bytes):
+    """Фоновая сборка видео-презентации из приложения: слайды по теме → озвучка клоном →
+    FFmpeg → видео в чат с ботом. Тяжёлый FFmpeg внутри videopres идёт через очередь=1."""
+    import os
+    import tempfile
+
+    from aiogram.types import BufferedInputFile
+
+    clip_path = None
+    try:
+        if clip_bytes:
+            fd, clip_path = tempfile.mkstemp(suffix=".mp4")
+            with os.fdopen(fd, "wb") as f:
+                f.write(clip_bytes)
+        async with dbmod.SessionLocal() as db:
+            user = await svc.get_or_create_user(db, uid)
+            name, blob = await svc.make_video_presentation(
+                db, user, topic, slides_n=slides_n, lang=lang, corner_clip_path=clip_path)
+        if bot_ref.bot is not None:
+            cap = {"ru": "🎬 Готовая видео-презентация вашим голосом ✅ Тема: ",
+                   "uz": "🎬 Ovozingizdagi tayyor video-taqdimot ✅ Mavzu: ",
+                   "en": "🎬 Your video presentation is ready ✅ Topic: "}.get(lang, "🎬 Тема: ")
+            await bot_ref.bot.send_video(
+                target_id, BufferedInputFile(blob, name), caption=f"{cap}{topic}", parse_mode=None)
+    except Exception as e:
+        log.exception("Фоновая сборка видео-презентации не удалась")
+        if bot_ref.bot is not None:
+            base = e.message if isinstance(e, svc.ServiceError) else {
+                "ru": "Не удалось собрать видео, попробуйте ещё раз.",
+                "uz": "Video tayyorlanmadi, qayta urinib ko'ring.",
+                "en": "Couldn't build the video, please try again."}.get(lang, "Ошибка.")
+            try:
+                await bot_ref.bot.send_message(target_id, "❌ " + base, parse_mode=None)
+            except Exception:
+                pass
+    finally:
+        if clip_path:
+            try:
+                os.remove(clip_path)
+            except Exception:
+                pass
+
+
 async def _run_song(uid, target_id, topic, style, lang, charged):
     """Фоновая генерация песни: ИИ пишет текст → сервис песен озвучивает → mp3 в чат с ботом.
     При сбое — возврат средств и уведомление."""
@@ -536,6 +579,7 @@ def create_app() -> FastAPI:
             "plan": "proplus" if user.is_pro_plus else ("pro" if user.is_pro else "free"),
             "pro_until": user.pro_until.isoformat() if user.is_pro else None,
             "is_pro_plus": user.is_pro_plus,
+            "has_voice": bool(user.voice_id),  # есть ли клон голоса (для видео-презентаций)
             "proplus_until": user.proplus_until.isoformat() if user.is_pro_plus else None,
             "lang": getattr(user, "lang", None) or "ru",
             "university": user.university,
@@ -916,6 +960,46 @@ def create_app() -> FastAPI:
         asyncio.create_task(_run_presentation(
             user.id, request.state.real_user_id, topic, lang, slides, author, group, book_ids, charged
         ))
+        return {"ok": True, "queued": True}
+
+    # ------------------------------------------------ видео-презентация (Pro+)
+    @app.post("/api/voice/sample")
+    async def voice_sample(request: Request, user: User = Depends(current_user),
+                           db: AsyncSession = Depends(get_db), file: UploadFile = File(...)):
+        """Создать/обновить клон голоса студента из записи (10–15 сек). Только Pro+."""
+        from . import neuronai
+        if not neuronai.is_enabled():
+            raise svc.ServiceError("Озвучка недоступна.", 503)
+        svc.require_pro_plus(user)
+        data = await file.read()
+        if len(data) > 12 * 1024 * 1024:
+            raise svc.ServiceError("Файл слишком большой (до 12 МБ).")
+        voice_id, lang = await svc.create_student_voice(db, user, data)
+        return {"ok": True, "lang": lang, "has_voice": True}
+
+    @app.post("/api/videopres")
+    async def videopres_ep(request: Request, user: User = Depends(current_user),
+                           db: AsyncSession = Depends(get_db),
+                           topic: str = Form(...), lang: str = Form("ru"),
+                           slides: int = Form(6), clip: UploadFile | None = File(None)):
+        """Собрать видео-презентацию голосом-клоном. Генерим В ФОНЕ, готовое видео — в чат с ботом."""
+        from . import neuronai
+        if not neuronai.is_enabled():
+            raise svc.ServiceError("Видео-презентации недоступны.", 503)
+        svc.require_pro_plus(user)
+        if not user.voice_id:
+            raise svc.ServiceError("Сначала создайте свой голос — запишите образец.", 409)
+        topic = (topic or "").strip()
+        if not topic:
+            raise svc.ServiceError("Напишите тему презентации.")
+        lang = lang if lang in ("ru", "uz", "en") else "ru"
+        clip_bytes = None
+        if clip is not None:
+            clip_bytes = await clip.read()
+            if len(clip_bytes) > 60 * 1024 * 1024:
+                raise svc.ServiceError("Клип слишком большой (до 60 МБ).")
+        asyncio.create_task(_run_videopres(
+            user.id, request.state.real_user_id, topic, lang, int(slides or 6), clip_bytes))
         return {"ok": True, "queued": True}
 
     @app.post("/api/ai/song")

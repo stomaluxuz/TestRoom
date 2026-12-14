@@ -1276,6 +1276,7 @@ async function studentHome() {
     <div class="grid">
       ${gcardWide("courses", "route", t("courses_title"), t("sub_courses"), "blue")}
       ${gcard("presstudio", "monitor", (PRESF[LANG] || PRESF.ru).title, "ИИ", "blue")}
+      ${gcard("videopres", "monitor", (VPT[LANG] || VPT.ru).title.replace("🎬 ", ""), ME.is_pro_plus || ME.is_admin ? "ИИ" : "Pro+", "pink")}
       ${gcard("mytests", "book", t("my_tests_training"), t("sub_open_tests"), "violet")}
       ${gcard("upload", "upload", t("upload_my_test"), t("sub_upload"), "orange")}
       ${ME.song_enabled ? gcard("song", "music", songT().title.replace("🎵 ", ""), pr.song ? fmtSum(pr.song) + " сум" : "", "pink") : ""}
@@ -1296,6 +1297,7 @@ async function studentHome() {
   on("#song", "click", () => go(songScreen));
   on("#homesupport", "click", () => go(supportScreen));
   on("#presstudio", "click", () => go(presentationStudioScreen));
+  on("#videopres", "click", () => go(videoPresScreen));
   on("#mytests", "click", () => go(testsScreen));
   on("#upload", "click", () => go(uploadScreen));
   on("#torole", "click", () => go(universityPickerScreen));
@@ -1858,6 +1860,7 @@ async function teacherHome() {
       ${gcard("createtest", "spark", t("create_test_title"), "ИИ", "orange")}
       ${gcard("studrating", "trophy", t("studrating"), t("studrating_sub"), "amber")}
       ${gcard("presstudio", "monitor", (PRESF[LANG] || PRESF.ru).title, "ИИ", "violet")}
+      ${gcard("videopres", "monitor", (VPT[LANG] || VPT.ru).title.replace("🎬 ", ""), ME.is_pro_plus || ME.is_admin ? "ИИ" : "Pro+", "pink")}
       ${gcard("aichat", "chat", t("ai_assistant"), ME.is_pro_plus || ME.is_admin ? "" : "Pro+", "teal")}
       ${ME.song_enabled ? gcard("song", "music", songT().title.replace("🎵 ", ""), "", "pink") : ""}
       ${gcard("libupload", "library", libT().upload, "", "emerald")}
@@ -1881,6 +1884,7 @@ async function teacherHome() {
   on("#studrating", "click", () => go(teacherRatingScreen));
   on("#history", "click", () => go(historyScreen));
   on("#presstudio", "click", () => go(presentationStudioScreen));
+  on("#videopres", "click", () => go(videoPresScreen));
   on("#song", "click", () => go(songScreen));
   on("#aichat", "click", () => go(aiChatScreen));
   on("#libupload", "click", () => go(libraryUploadScreen));
@@ -3019,6 +3023,133 @@ async function presentationStudioScreen() {
       setTimeout(() => back(), 900);
     } catch (err) { toast(err.message); b.disabled = false; b.textContent = old; }
   });
+}
+
+/* ---------------------------------------------------------------- видео-презентация (Pro+) */
+const VPT = {
+  ru: { title: "🎬 Видео-презентация", pro: "Доступно только с Pro+.",
+        off: "Видео-презентации пока недоступны.",
+        v_head: "Шаг 1. Ваш голос", v_hint: "Запишите 10–15 сек своего голоса (или загрузите аудио) — он будет читать презентации. Это разовая настройка.",
+        rec: "🎙 Записать", rec_stop: "⏹ Остановить", rec_go: "⏺ Запись… ", up_audio: "📁 Загрузить аудио",
+        v_making: "Создаю голос…", v_ok: "✅ Голос готов!", v_redo: "Пересоздать голос",
+        s_head: "Шаг 2. Презентация", topic: "Тема", topic_ph: "Напр.: Кариес у детей",
+        lang: "Язык озвучки", slides: "Сколько слайдов", corner: "Камера в углу (необязательно)",
+        corner_hint: "Короткий клип — вы появитесь в углу ролика.", pick_file: "Выбрать файл",
+        make: "🎬 Собрать видео", sending: "Отправляю…",
+        queued: "Готовим видео — придёт в чат бота через минуту.", need_topic: "Напишите тему." },
+  uz: { title: "🎬 Video-taqdimot", pro: "Faqat Pro+ bilan.",
+        off: "Video-taqdimotlar hozircha mavjud emas.",
+        v_head: "1-qadam. Ovozingiz", v_hint: "10–15 soniya ovozingizni yozing (yoki audio yuklang) — u taqdimotlarni o'qiydi. Bir martalik sozlama.",
+        rec: "🎙 Yozish", rec_stop: "⏹ To'xtatish", rec_go: "⏺ Yozilmoqda… ", up_audio: "📁 Audio yuklash",
+        v_making: "Ovoz yaratilmoqda…", v_ok: "✅ Ovoz tayyor!", v_redo: "Ovozni qayta yaratish",
+        s_head: "2-qadam. Taqdimot", topic: "Mavzu", topic_ph: "Masalan: Bolalarda karies",
+        lang: "Ovoz tili", slides: "Nechta slayd", corner: "Burchakdagi kamera (ixtiyoriy)",
+        corner_hint: "Qisqa klip — rolik burchagida ko'rinasiz.", pick_file: "Fayl tanlash",
+        make: "🎬 Video tayyorlash", sending: "Yuborilmoqda…",
+        queued: "Video tayyorlanmoqda — bir daqiqada bot chatiga keladi.", need_topic: "Mavzu yozing." },
+  en: { title: "🎬 Video presentation", pro: "Pro+ only.",
+        off: "Video presentations are not available yet.",
+        v_head: "Step 1. Your voice", v_hint: "Record 10–15 sec of your voice (or upload audio) — it will narrate your slides. One-time setup.",
+        rec: "🎙 Record", rec_stop: "⏹ Stop", rec_go: "⏺ Recording… ", up_audio: "📁 Upload audio",
+        v_making: "Creating voice…", v_ok: "✅ Voice ready!", v_redo: "Recreate voice",
+        s_head: "Step 2. Presentation", topic: "Topic", topic_ph: "e.g. Caries in children",
+        lang: "Voice language", slides: "Slides", corner: "Corner camera (optional)",
+        corner_hint: "A short clip — you'll appear in the corner.", pick_file: "Choose file",
+        make: "🎬 Build video", sending: "Sending…",
+        queued: "Building your video — it'll arrive in the bot chat shortly.", need_topic: "Type a topic." },
+};
+
+async function videoPresScreen() {
+  try { ME = await api("/api/me"); } catch (e) {}
+  const V = VPT[LANG] || VPT.ru;
+  if (!(ME.is_pro_plus || ME.is_admin)) {
+    render(`${langBar()}<h1>${V.title}</h1><div class="card muted">🔒 ${V.pro}</div><button class="link" id="b">${t("back") || "Назад"}</button>`);
+    on("#b", "click", () => back());
+    return;
+  }
+  let plang = LANG, clipFile = null, rec = null, recChunks = [];
+
+  function draw() {
+    const voiceStep = ME.has_voice
+      ? `<div class="card"><b>${V.v_ok}</b> <button class="link" id="vredo">${V.v_redo}</button></div>`
+      : `<div class="card">
+           <label>${V.v_head}</label>
+           <p class="muted small">${V.v_hint}</p>
+           <div class="row" style="gap:8px;flex-wrap:wrap">
+             <button class="btn secondary" id="vrec">${V.rec}</button>
+             <label class="btn secondary" style="margin:0">${V.up_audio}<input id="vfile" type="file" accept="audio/*" hidden></label>
+           </div>
+           <div id="vstatus" class="muted small" style="margin-top:6px"></div>
+         </div>`;
+    const presStep = ME.has_voice ? `
+      <div class="card">
+        <label>${V.s_head}</label>
+        <label>${V.topic}</label><input id="vtopic" placeholder="${V.topic_ph}">
+        <label>${V.lang}</label>
+        <div class="langpick">${["ru", "uz", "en"].map(l => `<button class="lbtn ${l === plang ? "on" : ""}" data-l="${l}">${l.toUpperCase()}</button>`).join("")}</div>
+        <label>${V.slides}</label><input id="vslides" type="number" min="3" max="12" value="6">
+        <label>${V.corner}</label>
+        <p class="muted small">${V.corner_hint}</p>
+        <label class="btn secondary" style="display:inline-block">${V.pick_file}<input id="vclip" type="file" accept="video/*" hidden></label>
+        <span id="vclipname" class="muted small"></span>
+        <button class="btn" id="vmake" style="margin-top:12px">${V.make}</button>
+        <p class="muted small">${V.queued}</p>
+      </div>` : "";
+    render(`${langBar()}<h1>${V.title}</h1>${voiceStep}${presStep}<button class="link" id="vback">${t("back") || "Назад"}</button>`);
+    on("#vback", "click", () => back());
+    on("#vredo", "click", () => { ME.has_voice = false; draw(); });
+    onAll(".lbtn", "click", el => { plang = el.dataset.l; $app.querySelectorAll(".lbtn").forEach(x => x.classList.toggle("on", x === el)); });
+
+    const fileInp = document.getElementById("vfile");
+    if (fileInp) fileInp.addEventListener("change", e => { if (e.target.files[0]) uploadVoice(e.target.files[0], e.target.files[0].name); });
+    const recBtn = document.getElementById("vrec");
+    if (recBtn) recBtn.addEventListener("click", toggleRec);
+    const clipInp = document.getElementById("vclip");
+    if (clipInp) clipInp.addEventListener("change", e => { clipFile = e.target.files[0] || null; const n = document.getElementById("vclipname"); if (n) n.textContent = clipFile ? " ✓ " + clipFile.name : ""; });
+    const makeBtn = document.getElementById("vmake");
+    if (makeBtn) makeBtn.addEventListener("click", generate);
+  }
+
+  async function toggleRec() {
+    const st = document.getElementById("vstatus"), btn = document.getElementById("vrec");
+    if (rec && rec.state === "recording") { rec.stop(); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recChunks = []; rec = new MediaRecorder(stream);
+      rec.ondataavailable = e => recChunks.push(e.data);
+      let sec = 0; const tmr = setInterval(() => { sec++; if (st) st.textContent = V.rec_go + sec + "s"; if (sec >= 15) rec.stop(); }, 1000);
+      rec.onstop = async () => { clearInterval(tmr); stream.getTracks().forEach(t => t.stop()); btn.textContent = V.rec;
+        await uploadVoice(new Blob(recChunks, { type: rec.mimeType || "audio/webm" }), "sample.webm"); };
+      rec.start(); btn.textContent = V.rec_stop; if (st) st.textContent = V.rec_go + "0s";
+    } catch (e) { if (st) st.textContent = "🎤 " + (e.message || "нет доступа к микрофону — загрузите аудио"); }
+  }
+
+  async function uploadVoice(blob, name) {
+    const st = document.getElementById("vstatus");
+    if (st) st.textContent = V.v_making;
+    try {
+      const fd = new FormData(); fd.append("file", blob, name);
+      await api("/api/voice/sample", { body: fd });
+      ME.has_voice = true; haptic("success"); draw();
+    } catch (e) { if (st) st.textContent = "❌ " + e.message; }
+  }
+
+  async function generate() {
+    const topic = (document.getElementById("vtopic").value || "").trim();
+    if (!topic) { toast(V.need_topic); return; }
+    const slides = +document.getElementById("vslides").value || 6;
+    const btn = document.getElementById("vmake"), old = btn.textContent;
+    btn.disabled = true; btn.textContent = V.sending;
+    try {
+      const fd = new FormData();
+      fd.append("topic", topic); fd.append("lang", plang); fd.append("slides", String(slides));
+      if (clipFile) fd.append("clip", clipFile, clipFile.name);
+      await api("/api/videopres", { body: fd });
+      toast(V.queued); haptic("success"); setTimeout(() => back(), 1000);
+    } catch (e) { toast(e.message); btn.disabled = false; btn.textContent = old; }
+  }
+
+  draw();
 }
 
 /* ---------------------------------------------------------------- ИИ-чат (Pro+) */
