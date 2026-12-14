@@ -915,6 +915,146 @@ async def _refund(from_user, amount: int):
         await svc.refund(db, u, amount)
 
 
+# ---------------------------------------------------------------- видео-презентация (Pro+)
+
+class VideoPres(StatesGroup):
+    voice = State()   # ждём образец голоса (10–15 сек)
+    topic = State()   # ждём тему
+    clip = State()    # опц. клип «камера в углу»
+
+
+# Локальные тексты (ru/uz/en) — чтобы не раздувать bottexts ради одной фичи.
+_VP = {
+    "need_pro": {"ru": "🎬 Видео-презентация доступна только с Pro+.",
+                 "uz": "🎬 Video-taqdimot faqat Pro+ bilan ishlaydi.",
+                 "en": "🎬 Video presentation is available only with Pro+."},
+    "off": {"ru": "🎬 Видео-презентации пока недоступны.",
+            "uz": "🎬 Video-taqdimotlar hozircha mavjud emas.",
+            "en": "🎬 Video presentations are not available yet."},
+    "rec": {"ru": "🎙 Запишите <b>голосовое 10–15 секунд</b> (спокойно, любую фразу) — я создам ваш голос, и он будет читать презентации. Пришлите голосовое или аудио.",
+            "uz": "🎙 <b>10–15 soniya ovozli xabar</b> yuboring (xotirjam, istalgan jumla) — ovozingizni yarataman. Ovozli yoki audio yuboring.",
+            "en": "🎙 Send a <b>10–15 sec voice message</b> (calmly, any phrase) — I'll create your voice. Send a voice or audio."},
+    "voice_wait": {"ru": "⏳ Создаю ваш голос…", "uz": "⏳ Ovozingiz yaratilmoqda…", "en": "⏳ Creating your voice…"},
+    "voice_ok": {"ru": "✅ Голос создан! Теперь напишите <b>тему</b> презентации.",
+                 "uz": "✅ Ovoz yaratildi! Endi taqdimot <b>mavzusini</b> yozing.",
+                 "en": "✅ Voice created! Now type the presentation <b>topic</b>."},
+    "need_voice": {"ru": "Пришлите <b>голосовое или аудио</b> 10–15 сек.",
+                   "uz": "<b>Ovozli yoki audio</b> 10–15 soniya yuboring.",
+                   "en": "Send a <b>voice or audio</b>, 10–15 sec."},
+    "topic": {"ru": "📝 Напишите <b>тему</b> видео-презентации.",
+              "uz": "📝 Video-taqdimot <b>mavzusini</b> yozing.",
+              "en": "📝 Type the <b>topic</b> of the video presentation."},
+    "clip_q": {"ru": "🎥 Хотите быть <b>в углу</b> ролика? Пришлите короткий видео-кадр, или нажмите /skip.",
+               "uz": "🎥 Rolik <b>burchagida</b> ko'rinasizmi? Qisqa video yuboring yoki /skip bosing.",
+               "en": "🎥 Want to appear <b>in the corner</b>? Send a short clip, or tap /skip."},
+    "wait": {"ru": "⏳ Собираю видео-презентацию вашим голосом — это займёт минуту…",
+             "uz": "⏳ Video-taqdimot ovozingizda tayyorlanmoqda — bir daqiqa…",
+             "en": "⏳ Building your video presentation — about a minute…"},
+    "done": {"ru": "🎬 Готово! Ваша видео-презентация.", "uz": "🎬 Tayyor! Video-taqdimotingiz.", "en": "🎬 Done! Your video presentation."},
+}
+
+
+def _vp(key: str, ui: str) -> str:
+    return _VP[key].get(ui, _VP[key]["ru"])
+
+
+@router.message(Command("video"))
+async def vp_start(message: Message, state: FSMContext):
+    from . import neuronai
+    async with dbmod.SessionLocal() as db:
+        user = await svc.get_or_create_user(db, message.from_user.id, message.from_user.username)
+        ui = getattr(user, "lang", None) or "ru"
+        is_paid = user.is_pro_plus or user.id in settings.admin_ids
+        has_voice = bool(user.voice_id)
+    if not neuronai.is_enabled():
+        return await message.answer(_vp("off", ui))
+    if not is_paid:
+        return await message.answer(_vp("need_pro", ui))
+    await state.update_data(ui_lang=ui)
+    if not has_voice:
+        await state.set_state(VideoPres.voice)
+        return await _say(message, _vp("rec", ui))
+    await state.set_state(VideoPres.topic)
+    await _say(message, _vp("topic", ui))
+
+
+@router.message(VideoPres.voice, F.voice | F.audio)
+async def vp_voice(message: Message, state: FSMContext):
+    ui = (await state.get_data()).get("ui_lang", "ru")
+    src = message.voice or message.audio
+    buf = await message.bot.download(src.file_id)
+    audio = buf.read()
+    wait = await _say(message, _vp("voice_wait", ui))
+    try:
+        async with dbmod.SessionLocal() as db:
+            user = await svc.get_or_create_user(db, message.from_user.id, message.from_user.username)
+            await svc.create_student_voice(db, user, audio)
+    except svc.ServiceError as e:
+        return await message.answer("❌ " + escape(e.message))
+    except Exception:
+        log.exception("Сбой создания голоса")
+        return await message.answer("❌ " + _vp("need_voice", ui))
+    await state.set_state(VideoPres.topic)
+    await _say(message, _vp("voice_ok", ui))
+
+
+@router.message(VideoPres.voice)
+async def vp_voice_wrong(message: Message, state: FSMContext):
+    ui = (await state.get_data()).get("ui_lang", "ru")
+    await _say(message, _vp("need_voice", ui))
+
+
+@router.message(VideoPres.topic, F.text)
+async def vp_topic(message: Message, state: FSMContext):
+    ui = (await state.get_data()).get("ui_lang", "ru")
+    await state.update_data(topic=message.text.strip())
+    await state.set_state(VideoPres.clip)
+    await _say(message, _vp("clip_q", ui))
+
+
+@router.message(Command("skip"), VideoPres.clip)
+async def vp_skip(message: Message, state: FSMContext):
+    await _vp_generate(message, state, None)
+
+
+@router.message(VideoPres.clip, F.video | F.video_note)
+async def vp_clip(message: Message, state: FSMContext):
+    import os
+    import tempfile
+    src = message.video or message.video_note
+    buf = await message.bot.download(src.file_id)
+    fd, path = tempfile.mkstemp(suffix=".mp4")
+    with os.fdopen(fd, "wb") as f:
+        f.write(buf.read())
+    await _vp_generate(message, state, path)
+
+
+async def _vp_generate(message: Message, state: FSMContext, clip_path):
+    import os
+    data = await state.get_data()
+    ui = data.get("ui_lang", "ru")
+    topic = data.get("topic", "")
+    await state.clear()
+    wait = await _say(message, _vp("wait", ui))
+    try:
+        async with dbmod.SessionLocal() as db:
+            user = await svc.get_or_create_user(db, message.from_user.id, message.from_user.username)
+            name, blob = await svc.make_video_presentation(db, user, topic, corner_clip_path=clip_path)
+    except svc.ServiceError as e:
+        return await message.answer("❌ " + escape(e.message))
+    except Exception:
+        log.exception("Сбой сборки видео-презентации")
+        return await message.answer("❌ " + L("gen_failed", ui))
+    finally:
+        if clip_path:
+            try:
+                os.remove(clip_path)
+            except Exception:
+                pass
+    await message.answer_video(BufferedInputFile(blob, name), caption=_vp("done", ui))
+    await _sweep(message.bot, message.chat.id)
+
+
 @router.message(F.text.in_(BTN_ALL["balance"]))
 @router.message(Command("balance"))
 async def balance_cmd(message: Message):
