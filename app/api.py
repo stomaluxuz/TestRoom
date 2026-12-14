@@ -198,9 +198,9 @@ async def _run_presentation(uid, target_id, topic, lang, slides, author_name, gr
                 pass
 
 
-async def _run_videopres(uid, target_id, topic, lang, slides_n, clip_bytes):
-    """Фоновая сборка видео-презентации из приложения: слайды по теме → озвучка клоном →
-    FFmpeg → видео в чат с ботом. Тяжёлый FFmpeg внутри videopres идёт через очередь=1."""
+async def _run_videopres(uid, target_id, pdf_bytes, lang, clip_bytes):
+    """Фоновая сборка видео-презентации из приложения: загруженный PDF → слайды → озвучка
+    клоном → FFmpeg → видео в чат с ботом. Тяжёлый FFmpeg внутри videopres идёт через очередь=1."""
     import os
     import tempfile
 
@@ -214,14 +214,14 @@ async def _run_videopres(uid, target_id, topic, lang, slides_n, clip_bytes):
                 f.write(clip_bytes)
         async with dbmod.SessionLocal() as db:
             user = await svc.get_or_create_user(db, uid)
-            name, blob = await svc.make_video_presentation(
-                db, user, topic, slides_n=slides_n, lang=lang, corner_clip_path=clip_path)
+            name, blob = await svc.make_video_from_pdf(
+                db, user, pdf_bytes, lang=lang, corner_clip_path=clip_path)
         if bot_ref.bot is not None:
-            cap = {"ru": "🎬 Готовая видео-презентация вашим голосом ✅ Тема: ",
-                   "uz": "🎬 Ovozingizdagi tayyor video-taqdimot ✅ Mavzu: ",
-                   "en": "🎬 Your video presentation is ready ✅ Topic: "}.get(lang, "🎬 Тема: ")
+            cap = {"ru": "🎬 Готовая видео-презентация вашим голосом ✅",
+                   "uz": "🎬 Ovozingizdagi tayyor video-taqdimot ✅",
+                   "en": "🎬 Your video presentation is ready ✅"}.get(lang, "🎬 Готово ✅")
             await bot_ref.bot.send_video(
-                target_id, BufferedInputFile(blob, name), caption=f"{cap}{topic}", parse_mode=None)
+                target_id, BufferedInputFile(blob, name), caption=cap, parse_mode=None)
     except Exception as e:
         log.exception("Фоновая сборка видео-презентации не удалась")
         if bot_ref.bot is not None:
@@ -980,18 +980,23 @@ def create_app() -> FastAPI:
     @app.post("/api/videopres")
     async def videopres_ep(request: Request, user: User = Depends(current_user),
                            db: AsyncSession = Depends(get_db),
-                           topic: str = Form(...), lang: str = Form("ru"),
-                           slides: int = Form(6), clip: UploadFile | None = File(None)):
-        """Собрать видео-презентацию голосом-клоном. Генерим В ФОНЕ, готовое видео — в чат с ботом."""
+                           pdf: UploadFile = File(...), lang: str = Form("ru"),
+                           clip: UploadFile | None = File(None)):
+        """Режим «Генерировать»: студент загрузил свою презентацию (PDF) → клон озвучивает.
+        Собираем В ФОНЕ, готовое видео — в чат с ботом. Опц. clip — камера в углу."""
         from . import neuronai
         if not neuronai.is_enabled():
             raise svc.ServiceError("Видео-презентации недоступны.", 503)
         svc.require_pro_plus(user)
         if not user.voice_id:
             raise svc.ServiceError("Сначала создайте свой голос — запишите образец.", 409)
-        topic = (topic or "").strip()
-        if not topic:
-            raise svc.ServiceError("Напишите тему презентации.")
+        pdf_bytes = await pdf.read()
+        if not pdf_bytes:
+            raise svc.ServiceError("Пустой файл.")
+        if len(pdf_bytes) > 40 * 1024 * 1024:
+            raise svc.ServiceError("Файл слишком большой (до 40 МБ).")
+        if pdf_bytes[:5] != b"%PDF-":
+            raise svc.ServiceError("Нужен файл PDF. Экспортируйте презентацию в PDF и загрузите.")
         lang = lang if lang in ("ru", "uz", "en") else "ru"
         clip_bytes = None
         if clip is not None:
@@ -999,7 +1004,7 @@ def create_app() -> FastAPI:
             if len(clip_bytes) > 60 * 1024 * 1024:
                 raise svc.ServiceError("Клип слишком большой (до 60 МБ).")
         asyncio.create_task(_run_videopres(
-            user.id, request.state.real_user_id, topic, lang, int(slides or 6), clip_bytes))
+            user.id, request.state.real_user_id, pdf_bytes, lang, clip_bytes))
         return {"ok": True, "queued": True}
 
     @app.post("/api/ai/song")

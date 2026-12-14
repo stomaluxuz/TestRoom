@@ -70,43 +70,68 @@ async def _probe_duration(path: str) -> float:
         return 0.0
 
 
-async def build(title: str, subtitle: str, slides: list[dict], voice_id: str, *,
-                lang: str = "ru", corner_clip_path: str | None = None,
-                sources: list[str] | None = None, theme: str | None = None,
-                speed: float | None = None) -> tuple[str, bytes]:
-    """Собирает видео-презентацию. voice_id — клон голоса студента (NeuronAI).
-    corner_clip_path — путь к клипу «камера в углу» (опц.). Возвращает (имя.mp4, байты)."""
+def pdf_to_slides(pdf_bytes: bytes, *, max_slides: int, height: int) -> tuple[list[bytes], list[str]]:
+    """PDF → (картинки страниц PNG, текст каждой страницы). Тяжёлое (рендер) — звать в потоке."""
+    import pymupdf
+
+    imgs: list[bytes] = []
+    texts: list[str] = []
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        for i in range(min(doc.page_count, max_slides)):
+            page = doc.load_page(i)
+            rect = page.rect
+            scale = min(max(height / max(float(rect.height), 1.0), 0.3), 3.0)
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+            imgs.append(pix.tobytes("png"))
+            texts.append((page.get_text("text") or "").strip())
+    finally:
+        doc.close()
+    if not imgs:
+        raise neuronai.NeuronAIError("В PDF нет страниц.")
+    return imgs, texts
+
+
+async def _silence(path: str, sec: float = 2.2) -> None:
+    """Короткая тишина (для слайда без текста — чтобы он просто подержался на экране)."""
+    await _run(["ffmpeg", "-y", "-f", "lavfi", "-t", f"{sec}", "-i",
+                "anullsrc=r=44100:cl=mono", "-c:a", "libmp3lame", "-b:a", "96k", path])
+
+
+async def build_from_images(slide_images: list[bytes], narrations: list[str], voice_id: str, *,
+                            lang: str = "ru", corner_clip_path: str | None = None,
+                            title: str = "presentation", speed: float | None = None) -> tuple[str, bytes]:
+    """Собирает видео из ГОТОВЫХ картинок слайдов + озвучки клоном (narrations[i] на слайд).
+    Пустой текст слайда → короткая тишина. Общий движок для PDF-загрузки и ИИ-слайдов."""
     if not neuronai.is_enabled():
         raise neuronai.NeuronAIError("Озвучка (NeuronAI) не подключена.")
-    slides = [s for s in (slides or []) if (s.get("title") or s.get("bullets"))][: settings.videopres_max_slides]
-    if not slides:
+    n = min(len(slide_images), settings.videopres_max_slides)
+    slide_images = slide_images[:n]
+    narrations = (list(narrations) + [""] * n)[:n]
+    if not slide_images:
         raise neuronai.NeuronAIError("Нет слайдов для видео.")
 
     H = max(360, settings.videopres_height)
     W = (H * 16 // 9) // 2 * 2  # чётная ширина 16:9
 
-    # 1) картинки слайдов (без обложки/литературы — ровно 1 картинка на озвученный слайд)
-    images = render_slides(title, subtitle, slides, sources=sources, theme=theme, lang=lang,
-                           cover=False, references=False)
-
     with tempfile.TemporaryDirectory() as td:
-        # 2) озвучка каждого слайда + длительности
         audio_paths: list[str] = []
         durations: list[float] = []
-        for i, sl in enumerate(slides):
-            audio = await neuronai.synthesize(_narration(sl), voice_id, language=lang, speed=speed)
+        img_paths: list[str] = []
+        for i, (img, text) in enumerate(zip(slide_images, narrations)):
             ap = os.path.join(td, f"a{i}.mp3")
-            with open(ap, "wb") as f:
-                f.write(audio)
+            if (text or "").strip():
+                audio = await neuronai.synthesize((text or "").strip()[:1500], voice_id, language=lang, speed=speed)
+                with open(ap, "wb") as f:
+                    f.write(audio)
+            else:
+                await _silence(ap)
             d = await _probe_duration(ap)
             durations.append(max(1.2, d) + 0.35)  # маленький хвост-пауза между слайдами
             audio_paths.append(ap)
-
-        # картинки на диск
-        img_paths: list[str] = []
-        for i, im in enumerate(images[: len(slides)]):
             p = os.path.join(td, f"s{i}.png")
-            im.save(p)
+            with open(p, "wb") as f:
+                f.write(img)
             img_paths.append(p)
 
         # список кадров с длительностями (concat demuxer) — последний кадр дублируем (требование формата)
@@ -151,3 +176,23 @@ async def build(title: str, subtitle: str, slides: list[dict], voice_id: str, *,
             data = f.read()
     safe = "".join(ch for ch in title if ch.isalnum() or ch in " -_").strip() or "presentation"
     return f"{safe[:50]}.mp4", data
+
+
+async def build(title: str, subtitle: str, slides: list[dict], voice_id: str, *,
+                lang: str = "ru", corner_clip_path: str | None = None,
+                sources: list[str] | None = None, theme: str | None = None,
+                speed: float | None = None) -> tuple[str, bytes]:
+    """ИИ-слайды (из текста) → видео: рисуем слайды картинками и озвучиваем заголовок+пункты."""
+    import io
+
+    slides = [s for s in (slides or []) if (s.get("title") or s.get("bullets"))][: settings.videopres_max_slides]
+    if not slides:
+        raise neuronai.NeuronAIError("Нет слайдов для видео.")
+    pil = render_slides(title, subtitle, slides, sources=sources, theme=theme, lang=lang,
+                        cover=False, references=False)
+    images: list[bytes] = []
+    for im in pil[: len(slides)]:
+        b = io.BytesIO(); im.save(b, "PNG"); images.append(b.getvalue())
+    narrations = [_narration(sl) for sl in slides]
+    return await build_from_images(images, narrations, voice_id, lang=lang,
+                                   corner_clip_path=corner_clip_path, title=title, speed=speed)

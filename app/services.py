@@ -341,6 +341,26 @@ async def make_video_presentation(db: AsyncSession, user: User, topic: str, *,
                                  corner_clip_path=corner_clip_path, sources=ctx.get("sources"))
 
 
+async def make_video_from_pdf(db: AsyncSession, user: User, pdf_bytes: bytes, *,
+                              lang: str | None = None, corner_clip_path: str | None = None) -> tuple[str, bytes]:
+    """Режим «Генерировать»: студент загрузил свою презентацию (PDF) → рендерим страницы в
+    слайды, клон-голос читает текст каждой страницы, собираем видео (+ опц. камера в углу)."""
+    import asyncio as _aio
+
+    from . import videopres
+
+    if not user.voice_id:
+        raise ServiceError("Сначала создайте свой голос — запишите образец.")
+    if not pdf_bytes:
+        raise ServiceError("Пустой файл презентации.")
+    lang = lang or user.voice_lang or "ru"
+    imgs, texts = await _aio.to_thread(
+        videopres.pdf_to_slides, pdf_bytes,
+        max_slides=settings.videopres_max_slides, height=settings.videopres_height)
+    return await videopres.build_from_images(imgs, texts, user.voice_id, lang=lang,
+                                             corner_clip_path=corner_clip_path, title="Презентация")
+
+
 def require_teacher(user: User):
     if not user.is_teacher:
         raise ServiceError("Создавать комнаты для группы могут только преподаватели.", 403)

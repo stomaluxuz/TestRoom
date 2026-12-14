@@ -3035,8 +3035,10 @@ const VPT = {
         or: "или",
         rec: "🎙 Записать", rec_stop: "⏹ Остановить", rec_go: "⏺ Запись… ", up_audio: "📁 Загрузить аудио",
         v_making: "Создаю голос…", v_ok: "✅ Голос готов!", v_redo: "Пересоздать голос",
-        s_head: "Шаг 2. Презентация", topic: "Тема", topic_ph: "Напр.: Кариес у детей",
-        lang: "Язык озвучки", slides: "Сколько слайдов", corner: "Камера в углу (необязательно)",
+        s_head: "Шаг 2 · Презентация", mode_gen: "🤖 Генерировать (ИИ-голос)", mode_rec: "🎥 Записать самому", soon: "скоро",
+        upl_hint: "Загрузите свою презентацию в PDF (экспортируйте из PowerPoint / Google Slides — 1 клик).",
+        upl_pdf: "📄 Загрузить PDF", need_pdf: "Загрузите PDF презентации.",
+        lang: "Язык озвучки", corner: "Камера в углу (необязательно)",
         corner_hint: "Короткий клип — вы появитесь в углу ролика.", pick_file: "Выбрать файл",
         make: "🎬 Собрать видео", sending: "Отправляю…",
         queued: "Готовим видео — придёт в чат бота через минуту.", need_topic: "Напишите тему." },
@@ -3048,8 +3050,10 @@ const VPT = {
         or: "yoki",
         rec: "🎙 Yozish", rec_stop: "⏹ To'xtatish", rec_go: "⏺ Yozilmoqda… ", up_audio: "📁 Audio yuklash",
         v_making: "Ovoz yaratilmoqda…", v_ok: "✅ Ovoz tayyor!", v_redo: "Ovozni qayta yaratish",
-        s_head: "2-qadam. Taqdimot", topic: "Mavzu", topic_ph: "Masalan: Bolalarda karies",
-        lang: "Ovoz tili", slides: "Nechta slayd", corner: "Burchakdagi kamera (ixtiyoriy)",
+        s_head: "2-qadam · Taqdimot", mode_gen: "🤖 Generatsiya (AI ovoz)", mode_rec: "🎥 O'zim yozaman", soon: "tez orada",
+        upl_hint: "Taqdimotingizni PDF'da yuklang (PowerPoint / Google Slides'dan eksport qiling — 1 klik).",
+        upl_pdf: "📄 PDF yuklash", need_pdf: "Taqdimot PDF'sini yuklang.",
+        lang: "Ovoz tili", corner: "Burchakdagi kamera (ixtiyoriy)",
         corner_hint: "Qisqa klip — rolik burchagida ko'rinasiz.", pick_file: "Fayl tanlash",
         make: "🎬 Video tayyorlash", sending: "Yuborilmoqda…",
         queued: "Video tayyorlanmoqda — bir daqiqada bot chatiga keladi.", need_topic: "Mavzu yozing." },
@@ -3061,8 +3065,10 @@ const VPT = {
         or: "or",
         rec: "🎙 Record", rec_stop: "⏹ Stop", rec_go: "⏺ Recording… ", up_audio: "📁 Upload audio",
         v_making: "Creating voice…", v_ok: "✅ Voice ready!", v_redo: "Recreate voice",
-        s_head: "Step 2. Presentation", topic: "Topic", topic_ph: "e.g. Caries in children",
-        lang: "Voice language", slides: "Slides", corner: "Corner camera (optional)",
+        s_head: "Step 2 · Presentation", mode_gen: "🤖 Generate (AI voice)", mode_rec: "🎥 Record myself", soon: "soon",
+        upl_hint: "Upload your presentation as PDF (export from PowerPoint / Google Slides — 1 click).",
+        upl_pdf: "📄 Upload PDF", need_pdf: "Upload a PDF of your presentation.",
+        lang: "Voice language", corner: "Corner camera (optional)",
         corner_hint: "A short clip — you'll appear in the corner.", pick_file: "Choose file",
         make: "🎬 Build video", sending: "Sending…",
         queued: "Building your video — it'll arrive in the bot chat shortly.", need_topic: "Type a topic." },
@@ -3076,7 +3082,7 @@ async function videoPresScreen() {
     on("#b", "click", () => back());
     return;
   }
-  let plang = LANG, clipFile = null, rec = null, recChunks = [];
+  let plang = LANG, clipFile = null, pdfFile = null, rec = null, recChunks = [];
 
   function draw() {
     const voiceStep = ME.has_voice
@@ -3098,21 +3104,31 @@ async function videoPresScreen() {
     const presStep = ME.has_voice ? `
       <div class="card">
         <label>${V.s_head}</label>
-        <label>${V.topic}</label><input id="vtopic" placeholder="${V.topic_ph}">
+        <div class="langpick" id="vmode" style="margin-bottom:10px">
+          <button class="lbtn on" data-m="gen">${V.mode_gen}</button>
+          <button class="lbtn" data-m="rec">${V.mode_rec} · ${V.soon}</button>
+        </div>
+        <p class="muted small">${V.upl_hint}</p>
+        <label class="btn secondary" style="display:block;text-align:center">${V.upl_pdf}<input id="vpdf" type="file" accept="application/pdf,.pdf" hidden></label>
+        <div id="vpdfname" class="muted small" style="margin-top:4px"></div>
         <label>${V.lang}</label>
-        <div class="langpick">${["ru", "uz", "en"].map(l => `<button class="lbtn ${l === plang ? "on" : ""}" data-l="${l}">${l.toUpperCase()}</button>`).join("")}</div>
-        <label>${V.slides}</label><input id="vslides" type="number" min="3" max="12" value="6">
+        <div class="langpick" id="vlangpick">${["ru", "uz", "en"].map(l => `<button class="lbtn ${l === plang ? "on" : ""}" data-l="${l}">${l.toUpperCase()}</button>`).join("")}</div>
         <label>${V.corner}</label>
         <p class="muted small">${V.corner_hint}</p>
         <label class="btn secondary" style="display:inline-block">${V.pick_file}<input id="vclip" type="file" accept="video/*" hidden></label>
         <span id="vclipname" class="muted small"></span>
-        <button class="btn" id="vmake" style="margin-top:12px">${V.make}</button>
+        <button class="btn" id="vmake" style="margin-top:14px">${V.make}</button>
         <p class="muted small">${V.queued}</p>
       </div>` : "";
     render(`${langBar()}<h1>${V.title}</h1>${voiceStep}${presStep}<button class="link" id="vback">${t("back") || "Назад"}</button>`);
     on("#vback", "click", () => back());
     on("#vredo", "click", () => { ME.has_voice = false; draw(); });
-    onAll(".lbtn", "click", el => { plang = el.dataset.l; $app.querySelectorAll(".lbtn").forEach(x => x.classList.toggle("on", x === el)); });
+    // язык озвучки — только кнопки внутри #vlangpick (чтобы не конфликтовать с переключателем режима)
+    onAll("#vlangpick .lbtn", "click", el => { plang = el.dataset.l; $app.querySelectorAll("#vlangpick .lbtn").forEach(x => x.classList.toggle("on", x === el)); });
+    // переключатель режима: «Записать самому» пока скоро (Фаза 2) — показываем подсказку
+    onAll("#vmode .lbtn", "click", el => { if (el.dataset.m === "rec") { toast(V.mode_rec + " — " + V.soon); return; } });
+    const pdfInp = document.getElementById("vpdf");
+    if (pdfInp) pdfInp.addEventListener("change", e => { pdfFile = e.target.files[0] || null; const n = document.getElementById("vpdfname"); if (n) n.textContent = pdfFile ? "✓ " + pdfFile.name : ""; });
 
     const fileInp = document.getElementById("vfile");
     if (fileInp) fileInp.addEventListener("change", e => { if (e.target.files[0]) uploadVoice(e.target.files[0], e.target.files[0].name); });
@@ -3169,14 +3185,13 @@ async function videoPresScreen() {
   }
 
   async function generate() {
-    const topic = (document.getElementById("vtopic").value || "").trim();
-    if (!topic) { toast(V.need_topic); return; }
-    const slides = +document.getElementById("vslides").value || 6;
+    if (!pdfFile) { toast(V.need_pdf); return; }
     const btn = document.getElementById("vmake"), old = btn.textContent;
     btn.disabled = true; btn.textContent = V.sending;
     try {
       const fd = new FormData();
-      fd.append("topic", topic); fd.append("lang", plang); fd.append("slides", String(slides));
+      fd.append("pdf", pdfFile, pdfFile.name);
+      fd.append("lang", plang);
       if (clipFile) fd.append("clip", clipFile, clipFile.name);
       await api("/api/videopres", { body: fd });
       toast(V.queued); haptic("success"); setTimeout(() => back(), 1000);
