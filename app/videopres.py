@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import tempfile
 
 from . import neuronai
@@ -22,6 +23,47 @@ from .slides_pdf import render_slides
 
 # Очередь = 1: одновременно идёт только ОДНА FFmpeg-склейка (защита 1 ГБ VPS от перегруза/OOM).
 _render_lock = asyncio.Semaphore(1)
+
+# Префиксы строк-подписей к фото/рисункам/таблицам/источникам — их НЕ озвучиваем.
+_CAPTION_PREFIXES = (
+    "рис.", "рис ", "рисунок", "рис:", "фото", "изображение", "илл.", "иллюстрация",
+    "табл.", "таблица", "таблиц", "схема", "диаграмма", "график",
+    "источник", "источники", "source", "sources", "fig.", "fig ", "figure",
+    "photo", "image", "table", "©", "http://", "https://", "www.",
+    "слайд ", "слайд№", "slide ", "ресм", "жадвал",  # uz: rasm/jadval
+)
+# Строки-колонтитулы/мусор, которые часто попадают из PDF.
+_JUNK_EXACT = {"testroom", "test room", "содержание", "оглавление", "contents", "план"}
+
+
+def _clean_narration(raw: str) -> str:
+    """Чистит сырой текст слайда из PDF для озвучки:
+      • выкидывает номера страниц, одиночные обрывки, колонтитулы («TestRoom»);
+      • НЕ читает подписи к фото/рисункам/таблицам и источники («Рис.», «Фото», «Источник», ссылки);
+      • склеивает оставшееся в предложения с точками → у TTS появляются паузы/интонация.
+    """
+    lines: list[str] = []
+    for ln in re.split(r"[\r\n]+", raw or ""):
+        s = " ".join(ln.split()).strip()
+        if len(s) < 3:
+            continue  # обрывки, одиночные буквы/цифры
+        if re.fullmatch(r"[\d.\-–—/№:()%\s]+", s):
+            continue  # только цифры/пунктуация — номер слайда/страницы
+        low = s.lower()
+        if low in _JUNK_EXACT:
+            continue
+        if any(low.startswith(p) for p in _CAPTION_PREFIXES):
+            continue  # подпись к фото/источник — пропускаем (не комментируем фото)
+        # внутристрочные ссылки/копирайты убираем, но строку оставляем
+        s = re.sub(r"https?://\S+|www\.\S+", "", s).strip()
+        s = s.strip(" •-–—*·|").strip()
+        if len(s) < 3:
+            continue
+        lines.append(s.rstrip(" .;:!?"))
+    if not lines:
+        return ""
+    # Каждую смысловую строку завершаем точкой → пауза между мыслями при чтении.
+    return ". ".join(lines) + "."
 
 
 def _narration(sl: dict) -> str:
@@ -107,7 +149,7 @@ def pdf_to_slides(pdf_bytes: bytes, *, max_slides: int, height: int) -> tuple[li
             text = (page.get_text("text") or "").strip()
             if len(text) < 3:  # нет текстового слоя → OCR картинки страницы
                 text = _ocr_page(page) or text
-            texts.append(text)
+            texts.append(_clean_narration(text))  # чистим: без номеров/подписей к фото, с паузами
     finally:
         doc.close()
     if not imgs:
@@ -134,6 +176,10 @@ async def build_from_images(slide_images: list[bytes], narrations: list[str], vo
     if not slide_images:
         raise neuronai.NeuronAIError("Нет слайдов для видео.")
 
+    # Скорость: если не задана явно — берём из настроек (по умолчанию чуть медленнее, разборчивее).
+    if speed is None:
+        speed = settings.videopres_speed
+
     H = max(360, settings.videopres_height)
     W = (H * 16 // 9) // 2 * 2  # чётная ширина 16:9
 
@@ -149,7 +195,8 @@ async def build_from_images(slide_images: list[bytes], narrations: list[str], vo
             if spoken:
                 had_text = True
                 try:
-                    audio = await neuronai.synthesize(spoken[:1500], voice_id, language=lang, speed=speed)
+                    audio = await neuronai.synthesize(spoken[:1500], voice_id, language=lang,
+                                                      speed=speed, quality="high")
                     with open(ap, "wb") as f:
                         f.write(audio)
                     voiced += 1

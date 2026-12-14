@@ -70,6 +70,8 @@ class Settings:
     # Параметры сборки видео (лёгкие под 1 ГБ VPS): разрешение, лимит слайдов/длины, очередь=1.
     videopres_height: int = field(default_factory=lambda: int(os.getenv("VIDEOPRES_HEIGHT", "720")))
     videopres_max_slides: int = field(default_factory=lambda: int(os.getenv("VIDEOPRES_MAX_SLIDES", "12")))
+    # Скорость озвучки (0.5–2; <1 — медленнее/разборчивее). По умолчанию чуть медленнее обычного.
+    videopres_speed: float = field(default_factory=lambda: float(os.getenv("VIDEOPRES_SPEED", "0.9")))
 
     # Генерация песен (по умолчанию fal.ai — оплата по факту, без месячного минимума).
     # Пусто — услуга «Песня» выключена (кнопка скрыта, списаний нет).
