@@ -289,6 +289,58 @@ async def ai_chat(db: AsyncSession, user: User, messages: list[dict], lang: str 
     return {"answer": answer, "sources": ctx.get("sources", []), "found": ctx.get("found", False)}
 
 
+# --- Видео-презентации: клон голоса студента + сборка ролика (слайды + озвучка + уголок). ---
+
+async def create_student_voice(db: AsyncSession, user: User, audio: bytes) -> tuple[str, str]:
+    """Создаёт/обновляет клон голоса студента из записи 10–15 сек. Возвращает (voice_id, lang).
+    Текст образца и язык получаем распознаванием (STT) — пользователю ничего набирать не надо."""
+    from . import neuronai, videopres
+
+    if not neuronai.is_enabled():
+        raise ServiceError("Озвучка недоступна (NeuronAI не подключён).")
+    try:
+        mp3 = await videopres.prepare_sample(audio)
+    except Exception:
+        raise ServiceError("Не удалось обработать запись. Пришлите аудио 10–15 секунд.")
+    tr = await neuronai.transcribe(mp3, language="auto")
+    text = (tr.get("text") or "").strip()
+    lang = tr.get("language") or "uz"
+    if lang not in ("uz", "ru", "en", "kk", "ky", "tk", "tg", "az", "tr"):
+        lang = "uz"
+    if len(text) < 8:
+        raise ServiceError("Запись не распозналась. Запишите 10–15 секунд чёткой речи.")
+    name = (user.full_name or "voice").strip()[:120] or "voice"
+    voice_id = await neuronai.create_voice(mp3, text, name, lang)
+    user.voice_id = voice_id
+    user.voice_lang = lang
+    await db.commit()
+    return voice_id, lang
+
+
+async def make_video_presentation(db: AsyncSession, user: User, topic: str, *,
+                                  slides_n: int = 6, lang: str | None = None,
+                                  corner_clip_path: str | None = None) -> tuple[str, bytes]:
+    """Генерит слайды по теме и собирает видео-презентацию голосом-клоном студента.
+    Требует заранее созданного клона (user.voice_id). corner_clip_path — опц. клип «камера в углу»."""
+    from . import ai, limits, present, videopres
+
+    if not user.voice_id:
+        raise ServiceError("Сначала создайте свой голос — запишите короткий образец.")
+    topic = (topic or "").strip()
+    if not topic:
+        raise ServiceError("Напишите тему презентации.")
+    lang = lang or user.voice_lang or "ru"
+    n = max(3, min(int(slides_n or 6), settings.videopres_max_slides))
+    async with limits.gen_slot():
+        ctx = await library_context(db, topic)
+        await db.rollback()  # не держим соединение БД во время генерации
+        raw = await ai.generate_slides(topic, slides=n, lang=lang, context=ctx.get("context", ""))
+    title, subtitle, slides = present.parse(raw)
+    # FFmpeg-сборка внутри videopres идёт через свою очередь=1 (защита сервера).
+    return await videopres.build(title, subtitle, slides, user.voice_id, lang=lang,
+                                 corner_clip_path=corner_clip_path, sources=ctx.get("sources"))
+
+
 def require_teacher(user: User):
     if not user.is_teacher:
         raise ServiceError("Создавать комнаты для группы могут только преподаватели.", 403)

@@ -45,6 +45,20 @@ async def _run(cmd: list[str]) -> None:
         raise RuntimeError(f"ffmpeg: {err.decode('utf-8', 'replace')[-400:]}")
 
 
+async def prepare_sample(data: bytes, *, max_sec: int = 14) -> bytes:
+    """Готовит образец голоса под клонирование: в mono mp3 44.1k, обрезка до max_sec секунд.
+    NeuronAI-клон принимает WAV/MP3/OGG/FLAC и запись 10–15 сек — поэтому конвертим и режем."""
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, "in")
+        with open(src, "wb") as f:
+            f.write(data)
+        out = os.path.join(td, "ref.mp3")
+        await _run(["ffmpeg", "-y", "-i", src, "-t", str(max_sec),
+                    "-ac", "1", "-ar", "44100", "-b:a", "128k", out])
+        with open(out, "rb") as f:
+            return f.read()
+
+
 async def _probe_duration(path: str) -> float:
     proc = await asyncio.create_subprocess_exec(
         "ffprobe", "-v", "error", "-show_entries", "format=duration",

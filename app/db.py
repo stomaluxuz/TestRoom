@@ -90,6 +90,10 @@ def _migrate(conn):
         conn.execute(text("ALTER TABLE users ADD COLUMN study_group VARCHAR(100)"))
     if "rating_public" not in cols:
         conn.execute(text("ALTER TABLE users ADD COLUMN rating_public BOOLEAN NOT NULL DEFAULT 1"))
+    if "voice_id" not in cols:
+        conn.execute(text("ALTER TABLE users ADD COLUMN voice_id VARCHAR(128)"))
+    if "voice_lang" not in cols:
+        conn.execute(text("ALTER TABLE users ADD COLUMN voice_lang VARCHAR(8)"))
     if insp.has_table("library_docs"):
         dcols = {c["name"] for c in insp.get_columns("library_docs")}
         if "figures_status" not in dcols:
