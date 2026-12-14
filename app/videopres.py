@@ -35,6 +35,17 @@ _CAPTION_PREFIXES = (
 # Строки-колонтитулы/мусор, которые часто попадают из PDF.
 _JUNK_EXACT = {"testroom", "test room", "содержание", "оглавление", "contents", "план"}
 
+# На ТИТУЛЬНОМ листе читаем только тему — выкидываем автора/группу/вуз/источник/футер.
+_TITLE_DROP = ("выполнил", "подготовил", "bajardi", "tayyorladi", "prepared by", "author",
+               "группа", "guruh", "group", "по материалам", "источник", "манба", "manba",
+               "sources", "source", "университет", "universitet", "кафедра", "kafedra",
+               "факультет", "fakultet", "курс", "kurs", "студент", "talaba")
+
+
+def _letters(s: str) -> int:
+    """Сколько в строке букв/цифр (кириллица+латиница+узб.) — чтобы отсеять OCR-мусор из значков."""
+    return len(re.sub(r"[^0-9A-Za-zА-Яа-яЁёЎўҚқҒғҲҳ]", "", s))
+
 
 def _clean_narration(raw: str) -> str:
     """Чистит сырой текст слайда из PDF для озвучки:
@@ -45,6 +56,8 @@ def _clean_narration(raw: str) -> str:
     lines: list[str] = []
     for ln in re.split(r"[\r\n]+", raw or ""):
         s = " ".join(ln.split()).strip()
+        s = re.sub(r"\bTestRoom\b", "", s, flags=re.I).strip()  # логотип/футер — не читаем
+        s = re.sub(r"^\d{1,3}\s*[.)]\s*", "", s).strip()  # номер карточки/списка в начале («1.», «4)»)
         if len(s) < 3:
             continue  # обрывки, одиночные буквы/цифры
         if re.fullmatch(r"[\d.\-–—/№:()%\s]+", s):
@@ -57,12 +70,18 @@ def _clean_narration(raw: str) -> str:
         # внутристрочные ссылки/копирайты убираем, но строку оставляем
         s = re.sub(r"https?://\S+|www\.\S+", "", s).strip()
         s = s.strip(" •-–—*·|").strip()
-        if len(s) < 3:
-            continue
-        lines.append(s.rstrip(" .;:!?"))
+        if _letters(s) < 3:
+            continue  # OCR-мусор (одиночные символы, значки) — не читаем
+        s = s.rstrip(" .;:!?")
+        # Перенос строки ВНУТРИ пункта (OCR разбил предложение): продолжение идёт со строчной
+        # буквы → приклеиваем к предыдущему, чтобы не было паузы в середине фразы.
+        if lines and s[:1].islower():
+            lines[-1] = lines[-1] + " " + s
+        else:
+            lines.append(s)
     if not lines:
         return ""
-    # Каждую смысловую строку завершаем точкой → пауза между мыслями при чтении.
+    # Между смысловыми пунктами — точка (пауза/интонация при чтении).
     return ". ".join(lines) + "."
 
 
@@ -167,46 +186,23 @@ def _page_topic(page) -> str:
     return _clean_narration(" ".join(picked))  # заголовок — одной фразой, без лишней точки
 
 
-def _ocr_topic(page, langs: str = "rus+uzb+eng") -> str:
-    """Тема с титульного листа, когда он картинкой (нет текстового слоя): берём строки
-    с самыми высокими буквами (заголовок обычно крупнее вуза/ФИО)."""
-    try:
-        import io
-
-        import pytesseract
-        from pytesseract import Output
-
-        from . import ocr as ocrmod
-        from PIL import Image
-        if not ocrmod.tesseract_available():
-            return ""
-        pix = page.get_pixmap(dpi=150, alpha=False)
-        im = Image.open(io.BytesIO(pix.tobytes("png")))
-        data = pytesseract.image_to_data(im, lang=langs, output_type=Output.DICT)
-        groups: dict[tuple, dict] = {}
-        for i in range(len(data["text"])):
-            w = (data["text"][i] or "").strip()
-            if not w:
-                continue
-            try:
-                if float(data["conf"][i]) < 40:
-                    continue
-            except Exception:
-                pass
-            key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
-            g = groups.setdefault(key, {"h": [], "words": []})
-            g["h"].append(int(data["height"][i]))
-            g["words"].append(w)
-        if not groups:
-            return ""
-        scored = [(sorted(g["h"])[len(g["h"]) // 2], " ".join(g["words"])) for g in groups.values()]
-        top = max(h for h, _ in scored)
-        if top <= 0:
-            return ""
-        picked = [t for h, t in scored if h >= top * 0.8]
-        return _clean_narration(" ".join(picked))
-    except Exception:
-        return ""
+def _title_only(raw: str) -> str:
+    """Только ТЕМА с титульного листа: чистим текст и выкидываем автора, группу, вуз, кафедру,
+    источник и футер — остаётся сам заголовок (целиком, в т.ч. перенесённый на 2 строки)."""
+    lines: list[str] = []
+    for ln in re.split(r"[\r\n]+", raw or ""):
+        s = " ".join(ln.split()).strip()
+        s = re.sub(r"\bTestRoom\b", "", s, flags=re.I).strip()
+        s = re.sub(r"^\d{1,3}\s*[.)]\s*", "", s).strip()
+        if len(s) < 3 or re.fullmatch(r"[\d.\-–—/№:()%\s]+", s):
+            continue
+        low = s.lower()
+        if any(low.startswith(p) for p in _TITLE_DROP):
+            continue
+        if _letters(s) < 3:
+            continue  # OCR-мусор (значки/одиночные символы)
+        lines.append(s.strip(" •-–—*·|.:;"))
+    return " ".join(lines).strip()  # заголовок — одной фразой
 
 
 def pdf_to_slides(pdf_bytes: bytes, *, max_slides: int, height: int) -> tuple[list[bytes], list[str]]:
@@ -225,10 +221,11 @@ def pdf_to_slides(pdf_bytes: bytes, *, max_slides: int, height: int) -> tuple[li
             pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
             imgs.append(pix.tobytes("png"))
             if i == 0:  # титульный лист — озвучиваем ТОЛЬКО тему (заголовок), без ФИО/группы/вуза
-                topic = _page_topic(page) or _ocr_topic(page)  # текстовый слой → иначе по высоте букв
-                if not topic:  # совсем не распозналось → первая смысловая строка
-                    cleaned = _clean_narration(_ocr_page(page))
-                    topic = (cleaned.split(". ")[0].rstrip(".") + ".") if cleaned else ""
+                raw0 = (page.get_text("text") or "").strip()
+                if len(raw0) >= 3:  # есть текстовый слой: берём крупный шрифт, иначе чистим как титул
+                    topic = _page_topic(page) or _title_only(raw0)
+                else:  # слайд-картинка → OCR и оставляем только заголовок
+                    topic = _title_only(_ocr_page(page))
                 texts.append(topic)
                 continue
             text = (page.get_text("text") or "").strip()
