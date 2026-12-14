@@ -70,8 +70,28 @@ async def _probe_duration(path: str) -> float:
         return 0.0
 
 
+def _ocr_page(page, langs: str = "rus+uzb+eng") -> str:
+    """Распознать текст страницы (если нет текстового слоя — слайды-картинки). tesseract на сервере."""
+    try:
+        import io
+
+        import pytesseract
+
+        from . import ocr as ocrmod
+        from PIL import Image
+        if not ocrmod.tesseract_available():
+            return ""
+        pix = page.get_pixmap(dpi=150, alpha=False)  # повыше для качества OCR
+        im = Image.open(io.BytesIO(pix.tobytes("png")))
+        txt = pytesseract.image_to_string(im, lang=langs) or ""
+        return " ".join(txt.split())
+    except Exception:
+        return ""
+
+
 def pdf_to_slides(pdf_bytes: bytes, *, max_slides: int, height: int) -> tuple[list[bytes], list[str]]:
-    """PDF → (картинки страниц PNG, текст каждой страницы). Тяжёлое (рендер) — звать в потоке."""
+    """PDF → (картинки страниц PNG, текст каждой страницы). Если у страницы нет текстового слоя
+    (слайды-картинки) — распознаём OCR, иначе озвучивать было бы нечего. Тяжёлое — звать в потоке."""
     import pymupdf
 
     imgs: list[bytes] = []
@@ -84,7 +104,10 @@ def pdf_to_slides(pdf_bytes: bytes, *, max_slides: int, height: int) -> tuple[li
             scale = min(max(height / max(float(rect.height), 1.0), 0.3), 3.0)
             pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
             imgs.append(pix.tobytes("png"))
-            texts.append((page.get_text("text") or "").strip())
+            text = (page.get_text("text") or "").strip()
+            if len(text) < 3:  # нет текстового слоя → OCR картинки страницы
+                text = _ocr_page(page) or text
+            texts.append(text)
     finally:
         doc.close()
     if not imgs:
@@ -118,12 +141,20 @@ async def build_from_images(slide_images: list[bytes], narrations: list[str], vo
         audio_paths: list[str] = []
         durations: list[float] = []
         img_paths: list[str] = []
+        had_text = False
+        voiced = 0
         for i, (img, text) in enumerate(zip(slide_images, narrations)):
             ap = os.path.join(td, f"a{i}.mp3")
-            if (text or "").strip():
-                audio = await neuronai.synthesize((text or "").strip()[:1500], voice_id, language=lang, speed=speed)
-                with open(ap, "wb") as f:
-                    f.write(audio)
+            spoken = (text or "").strip()
+            if spoken:
+                had_text = True
+                try:
+                    audio = await neuronai.synthesize(spoken[:1500], voice_id, language=lang, speed=speed)
+                    with open(ap, "wb") as f:
+                        f.write(audio)
+                    voiced += 1
+                except neuronai.NeuronAIError:
+                    await _silence(ap)  # сбой озвучки конкретного слайда → тишина, видео не рушим
             else:
                 await _silence(ap)
             d = await _probe_duration(ap)
@@ -133,6 +164,10 @@ async def build_from_images(slide_images: list[bytes], narrations: list[str], vo
             with open(p, "wb") as f:
                 f.write(img)
             img_paths.append(p)
+
+        # был текст, но ничего не озвучилось (сбой NeuronAI) — не отдаём немое видео
+        if had_text and voiced == 0:
+            raise neuronai.NeuronAIError("Не удалось озвучить презентацию, попробуйте ещё раз.")
 
         # список кадров с длительностями (concat demuxer) — последний кадр дублируем (требование формата)
         with open(os.path.join(td, "imgs.txt"), "w") as f:

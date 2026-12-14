@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+import asyncio
+
 import httpx
 
 from .config import settings
@@ -66,14 +68,22 @@ async def synthesize(text: str, voice_id: str | None, *, language: str = "ru",
         body["voice_id"] = voice_id
     if speed is not None:
         body["speed"] = max(0.5, min(float(speed), 2.0))
-    try:
-        async with httpx.AsyncClient(timeout=180) as client:
-            r = await client.post(f"{_base()}/tts/synthesize", headers=_headers(), json=body)
-    except httpx.HTTPError as e:
-        raise NeuronAIError(f"NeuronAI недоступен: {e}")
-    if r.status_code != 200:
+    last: Exception | None = None
+    for attempt in range(3):  # ретрай при серверных сбоях NeuronAI («try again later» / 5xx)
+        try:
+            async with httpx.AsyncClient(timeout=180) as client:
+                r = await client.post(f"{_base()}/tts/synthesize", headers=_headers(), json=body)
+        except httpx.HTTPError as e:
+            last = NeuronAIError(f"NeuronAI недоступен: {e}")
+            await asyncio.sleep(1.2 * (attempt + 1))
+            continue
+        if r.status_code == 200:
+            return r.content
+        if r.status_code >= 500 and attempt < 2:
+            await asyncio.sleep(1.2 * (attempt + 1))
+            continue
         raise NeuronAIError(_err_text(r, "Не удалось озвучить текст"))
-    return r.content
+    raise last or NeuronAIError("Не удалось озвучить текст.")
 
 
 async def transcribe(audio: bytes, *, language: str = "auto",
