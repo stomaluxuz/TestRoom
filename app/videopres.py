@@ -131,6 +131,31 @@ def _ocr_page(page, langs: str = "rus+uzb+eng") -> str:
         return ""
 
 
+def _page_topic(page) -> str:
+    """Тема с титульного листа: берём только текст самым КРУПНЫМ шрифтом (заголовок),
+    отбрасывая ФИО, группу, вуз, год — их на озвучке быть не должно."""
+    try:
+        d = page.get_text("dict")
+    except Exception:
+        return ""
+    sized: list[tuple[float, str]] = []
+    for block in d.get("blocks", []):
+        for ln in block.get("lines", []):
+            spans = ln.get("spans", [])
+            txt = " ".join(" ".join((s.get("text") or "").split()) for s in spans).strip()
+            if not txt:
+                continue
+            size = max((float(s.get("size", 0.0)) for s in spans), default=0.0)
+            sized.append((size, txt))
+    if not sized:
+        return ""
+    top = max(s for s, _ in sized)
+    if top <= 0:
+        return ""
+    picked = [t for s, t in sized if s >= top * 0.82]  # допускаем многострочный заголовок
+    return _clean_narration(" ".join(picked))  # заголовок — одной фразой, без лишней точки
+
+
 def pdf_to_slides(pdf_bytes: bytes, *, max_slides: int, height: int) -> tuple[list[bytes], list[str]]:
     """PDF → (картинки страниц PNG, текст каждой страницы). Если у страницы нет текстового слоя
     (слайды-картинки) — распознаём OCR, иначе озвучивать было бы нечего. Тяжёлое — звать в потоке."""
@@ -146,6 +171,13 @@ def pdf_to_slides(pdf_bytes: bytes, *, max_slides: int, height: int) -> tuple[li
             scale = min(max(height / max(float(rect.height), 1.0), 0.3), 3.0)
             pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
             imgs.append(pix.tobytes("png"))
+            if i == 0:  # титульный лист — озвучиваем ТОЛЬКО тему (заголовок), без ФИО/группы/вуза
+                topic = _page_topic(page)
+                if not topic:  # нет текстового слоя → OCR, берём первую смысловую строку
+                    cleaned = _clean_narration(_ocr_page(page))
+                    topic = (cleaned.split(". ")[0].rstrip(".") + ".") if cleaned else ""
+                texts.append(topic)
+                continue
             text = (page.get_text("text") or "").strip()
             if len(text) < 3:  # нет текстового слоя → OCR картинки страницы
                 text = _ocr_page(page) or text
