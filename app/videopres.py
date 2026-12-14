@@ -126,7 +126,10 @@ def _ocr_page(page, langs: str = "rus+uzb+eng") -> str:
         pix = page.get_pixmap(dpi=150, alpha=False)  # повыше для качества OCR
         im = Image.open(io.BytesIO(pix.tobytes("png")))
         txt = pytesseract.image_to_string(im, lang=langs) or ""
-        return " ".join(txt.split())
+        # ВАЖНО: сохраняем разбивку по строкам (чистим пробелы внутри строки, но НЕ склеиваем
+        # строки в одну) — иначе _clean_narration не сможет отсеять подписи/номера и расставить паузы.
+        lines = [" ".join(ln.split()) for ln in txt.splitlines()]
+        return "\n".join(ln for ln in lines if ln)
     except Exception:
         return ""
 
@@ -156,6 +159,48 @@ def _page_topic(page) -> str:
     return _clean_narration(" ".join(picked))  # заголовок — одной фразой, без лишней точки
 
 
+def _ocr_topic(page, langs: str = "rus+uzb+eng") -> str:
+    """Тема с титульного листа, когда он картинкой (нет текстового слоя): берём строки
+    с самыми высокими буквами (заголовок обычно крупнее вуза/ФИО)."""
+    try:
+        import io
+
+        import pytesseract
+        from pytesseract import Output
+
+        from . import ocr as ocrmod
+        from PIL import Image
+        if not ocrmod.tesseract_available():
+            return ""
+        pix = page.get_pixmap(dpi=150, alpha=False)
+        im = Image.open(io.BytesIO(pix.tobytes("png")))
+        data = pytesseract.image_to_data(im, lang=langs, output_type=Output.DICT)
+        groups: dict[tuple, dict] = {}
+        for i in range(len(data["text"])):
+            w = (data["text"][i] or "").strip()
+            if not w:
+                continue
+            try:
+                if float(data["conf"][i]) < 40:
+                    continue
+            except Exception:
+                pass
+            key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
+            g = groups.setdefault(key, {"h": [], "words": []})
+            g["h"].append(int(data["height"][i]))
+            g["words"].append(w)
+        if not groups:
+            return ""
+        scored = [(sorted(g["h"])[len(g["h"]) // 2], " ".join(g["words"])) for g in groups.values()]
+        top = max(h for h, _ in scored)
+        if top <= 0:
+            return ""
+        picked = [t for h, t in scored if h >= top * 0.8]
+        return _clean_narration(" ".join(picked))
+    except Exception:
+        return ""
+
+
 def pdf_to_slides(pdf_bytes: bytes, *, max_slides: int, height: int) -> tuple[list[bytes], list[str]]:
     """PDF → (картинки страниц PNG, текст каждой страницы). Если у страницы нет текстового слоя
     (слайды-картинки) — распознаём OCR, иначе озвучивать было бы нечего. Тяжёлое — звать в потоке."""
@@ -172,8 +217,8 @@ def pdf_to_slides(pdf_bytes: bytes, *, max_slides: int, height: int) -> tuple[li
             pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
             imgs.append(pix.tobytes("png"))
             if i == 0:  # титульный лист — озвучиваем ТОЛЬКО тему (заголовок), без ФИО/группы/вуза
-                topic = _page_topic(page)
-                if not topic:  # нет текстового слоя → OCR, берём первую смысловую строку
+                topic = _page_topic(page) or _ocr_topic(page)  # текстовый слой → иначе по высоте букв
+                if not topic:  # совсем не распозналось → первая смысловая строка
                     cleaned = _clean_narration(_ocr_page(page))
                     topic = (cleaned.split(". ")[0].rstrip(".") + ".") if cleaned else ""
                 texts.append(topic)
@@ -272,10 +317,12 @@ async def build_from_images(slide_images: list[bytes], narrations: list[str], vo
             if corner_clip_path:
                 cmd += ["-stream_loop", "-1", "-i", corner_clip_path]
                 camh = int(H * 0.30) // 2 * 2
+                # fps=30 на фоне ОБЯЗАТЕЛЕН: слайды-картинки дают 1 кадр на слайд, а overlay
+                # синхронит выдачу по кадрам фона — без этого камера «замерзает» (как фото).
                 fc = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=decrease,"
-                      f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1[bg];"
-                      f"[2:v]scale=-2:{camh},setsar=1[cam];"
-                      f"[bg][cam]overlay=W-w-24:H-h-24[v]")
+                      f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30[bg];"
+                      f"[2:v]fps=30,scale=-2:{camh},setsar=1[cam];"
+                      f"[bg][cam]overlay=W-w-24:H-h-24:shortest=0[v]")
                 maps = ["-map", "[v]", "-map", "1:a"]
             else:
                 fc = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=decrease,"
