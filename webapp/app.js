@@ -3029,7 +3029,10 @@ async function presentationStudioScreen() {
 const VPT = {
   ru: { title: "🎬 Видео-презентация", pro: "Доступно только с Pro+.",
         off: "Видео-презентации пока недоступны.",
-        v_head: "Шаг 1. Ваш голос", v_hint: "Запишите 10–15 сек своего голоса (или загрузите аудио) — он будет читать презентации. Это разовая настройка.",
+        v_head: "Шаг 1 · Ваш голос", v_hint: "Запишите 10–15 секунд голоса — он будет читать презентации. Это разовая настройка.",
+        read_lbl: "Нажмите «Записать» и прочитайте вслух:",
+        read_text: "Здравствуйте! Я студент медицинского университета. Записываю свой голос, чтобы он озвучивал мои презентации. Говорю спокойно, чётко и обычным голосом.",
+        or: "или",
         rec: "🎙 Записать", rec_stop: "⏹ Остановить", rec_go: "⏺ Запись… ", up_audio: "📁 Загрузить аудио",
         v_making: "Создаю голос…", v_ok: "✅ Голос готов!", v_redo: "Пересоздать голос",
         s_head: "Шаг 2. Презентация", topic: "Тема", topic_ph: "Напр.: Кариес у детей",
@@ -3039,7 +3042,10 @@ const VPT = {
         queued: "Готовим видео — придёт в чат бота через минуту.", need_topic: "Напишите тему." },
   uz: { title: "🎬 Video-taqdimot", pro: "Faqat Pro+ bilan.",
         off: "Video-taqdimotlar hozircha mavjud emas.",
-        v_head: "1-qadam. Ovozingiz", v_hint: "10–15 soniya ovozingizni yozing (yoki audio yuklang) — u taqdimotlarni o'qiydi. Bir martalik sozlama.",
+        v_head: "1-qadam · Ovozingiz", v_hint: "10–15 soniya ovozingizni yozing — u taqdimotlarni o'qiydi. Bir martalik sozlama.",
+        read_lbl: "«Yozish» ni bosing va ovoz chiqarib o'qing:",
+        read_text: "Assalomu alaykum! Men tibbiyot universiteti talabasiman. Taqdimotlarimni ovozlashi uchun ovozimni yozyapman. Xotirjam, tiniq va oddiy ovozda gapiryapman.",
+        or: "yoki",
         rec: "🎙 Yozish", rec_stop: "⏹ To'xtatish", rec_go: "⏺ Yozilmoqda… ", up_audio: "📁 Audio yuklash",
         v_making: "Ovoz yaratilmoqda…", v_ok: "✅ Ovoz tayyor!", v_redo: "Ovozni qayta yaratish",
         s_head: "2-qadam. Taqdimot", topic: "Mavzu", topic_ph: "Masalan: Bolalarda karies",
@@ -3049,7 +3055,10 @@ const VPT = {
         queued: "Video tayyorlanmoqda — bir daqiqada bot chatiga keladi.", need_topic: "Mavzu yozing." },
   en: { title: "🎬 Video presentation", pro: "Pro+ only.",
         off: "Video presentations are not available yet.",
-        v_head: "Step 1. Your voice", v_hint: "Record 10–15 sec of your voice (or upload audio) — it will narrate your slides. One-time setup.",
+        v_head: "Step 1 · Your voice", v_hint: "Record 10–15 seconds of your voice — it will narrate your slides. One-time setup.",
+        read_lbl: "Tap “Record” and read aloud:",
+        read_text: "Hello! I'm a medical university student. I'm recording my voice so it can narrate my presentations. I speak calmly, clearly and in my normal voice.",
+        or: "or",
         rec: "🎙 Record", rec_stop: "⏹ Stop", rec_go: "⏺ Recording… ", up_audio: "📁 Upload audio",
         v_making: "Creating voice…", v_ok: "✅ Voice ready!", v_redo: "Recreate voice",
         s_head: "Step 2. Presentation", topic: "Topic", topic_ph: "e.g. Caries in children",
@@ -3071,15 +3080,20 @@ async function videoPresScreen() {
 
   function draw() {
     const voiceStep = ME.has_voice
-      ? `<div class="card"><b>${V.v_ok}</b> <button class="link" id="vredo">${V.v_redo}</button></div>`
+      ? `<div class="card"><div class="vp-ready">🎤 <b>${V.v_ok}</b></div><button class="link" id="vredo" style="margin-top:8px">${V.v_redo}</button></div>`
       : `<div class="card">
            <label>${V.v_head}</label>
            <p class="muted small">${V.v_hint}</p>
-           <div class="row" style="gap:8px;flex-wrap:wrap">
-             <button class="btn secondary" id="vrec">${V.rec}</button>
-             <label class="btn secondary" style="margin:0">${V.up_audio}<input id="vfile" type="file" accept="audio/*" hidden></label>
+           <div class="vp-readbox">
+             <div class="vp-readlbl">📖 ${V.read_lbl}</div>
+             <div class="vp-readtext">${V.read_text}</div>
            </div>
-           <div id="vstatus" class="muted small" style="margin-top:6px"></div>
+           <div id="vrecwrap">
+             <button class="btn vp-recbtn" id="vrec" style="width:100%"><span class="vp-dot"></span>${V.rec}</button>
+           </div>
+           <div class="vp-or">— ${V.or} —</div>
+           <label class="btn secondary" style="display:block;text-align:center">${V.up_audio}<input id="vfile" type="file" accept="audio/*" hidden></label>
+           <div id="vstatus" class="muted small" style="margin-top:8px"></div>
          </div>`;
     const presStep = ME.has_voice ? `
       <div class="card">
@@ -3111,27 +3125,47 @@ async function videoPresScreen() {
   }
 
   async function toggleRec() {
-    const st = document.getElementById("vstatus"), btn = document.getElementById("vrec");
     if (rec && rec.state === "recording") { rec.stop(); return; }
+    const st = document.getElementById("vstatus"), wrap = document.getElementById("vrecwrap");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       recChunks = []; rec = new MediaRecorder(stream);
       rec.ondataavailable = e => recChunks.push(e.data);
-      let sec = 0; const tmr = setInterval(() => { sec++; if (st) st.textContent = V.rec_go + sec + "s"; if (sec >= 15) rec.stop(); }, 1000);
-      rec.onstop = async () => { clearInterval(tmr); stream.getTracks().forEach(t => t.stop()); btn.textContent = V.rec;
-        await uploadVoice(new Blob(recChunks, { type: rec.mimeType || "audio/webm" }), "sample.webm"); };
-      rec.start(); btn.textContent = V.rec_stop; if (st) st.textContent = V.rec_go + "0s";
-    } catch (e) { if (st) st.textContent = "🎤 " + (e.message || "нет доступа к микрофону — загрузите аудио"); }
+      // явный индикатор записи: пульсирующая точка + таймер + прогресс до 15с
+      wrap.innerHTML = `<div class="vp-recording">
+          <span class="vp-dot"></span>
+          <span class="grow vp-rectime" id="vrectime">${V.rec_go}0 / 15s</span>
+          <div class="vp-bar"><span id="vrecbar" style="width:0%"></span></div>
+          <button class="btn danger" id="vrecstop" style="flex-basis:100%;margin:6px 0 0">${V.rec_stop}</button>
+        </div>`;
+      document.getElementById("vrecstop").addEventListener("click", () => rec.stop());
+      let sec = 0;
+      const tmr = setInterval(() => {
+        sec++;
+        const tt = document.getElementById("vrectime"), bb = document.getElementById("vrecbar");
+        if (tt) tt.textContent = V.rec_go + sec + " / 15s";
+        if (bb) bb.style.width = Math.min(100, sec / 15 * 100) + "%";
+        if (sec >= 15) rec.stop();
+      }, 1000);
+      rec.onstop = async () => {
+        clearInterval(tmr); stream.getTracks().forEach(t => t.stop());
+        await uploadVoice(new Blob(recChunks, { type: rec.mimeType || "audio/webm" }), "sample.webm");
+      };
+      rec.start();
+      try { haptic("light"); } catch (e) {}
+    } catch (e) {
+      if (st) st.textContent = "🎤 " + (e.message || "нет доступа к микрофону — загрузите аудио");
+    }
   }
 
   async function uploadVoice(blob, name) {
     const st = document.getElementById("vstatus");
-    if (st) st.textContent = V.v_making;
+    if (st) st.textContent = "⏳ " + V.v_making;
     try {
       const fd = new FormData(); fd.append("file", blob, name);
       await api("/api/voice/sample", { body: fd });
       ME.has_voice = true; haptic("success"); draw();
-    } catch (e) { if (st) st.textContent = "❌ " + e.message; }
+    } catch (e) { haptic("error"); toast("❌ " + e.message); draw(); }
   }
 
   async function generate() {
