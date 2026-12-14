@@ -964,12 +964,10 @@ async def vp_start(message: Message, state: FSMContext):
     async with dbmod.SessionLocal() as db:
         user = await svc.get_or_create_user(db, message.from_user.id, message.from_user.username)
         ui = getattr(user, "lang", None) or "ru"
-        is_paid = user.is_pro_plus or user.id in settings.admin_ids
         has_voice = bool(user.voice_id)
     if not neuronai.is_enabled():
         return await message.answer(_vp("off", ui))
-    if not is_paid:
-        return await message.answer(_vp("need_pro", ui))
+    # Платно для всех, кроме учителя (как презентация) — оплата спишется при сборке видео.
     await state.update_data(ui_lang=ui)
     if not has_voice:
         await state.set_state(VideoPres.voice)
@@ -1039,7 +1037,13 @@ async def _vp_generate(message: Message, state: FSMContext, clip_path):
     try:
         async with dbmod.SessionLocal() as db:
             user = await svc.get_or_create_user(db, message.from_user.id, message.from_user.username)
-            name, blob = await svc.make_video_presentation(db, user, topic, corner_clip_path=clip_path)
+            # Платно для всех, кроме учителя (как презентация). 402 — если не хватает средств.
+            charged = await svc.charge_feature(db, user, "videopres")
+            try:
+                name, blob = await svc.make_video_presentation(db, user, topic, corner_clip_path=clip_path)
+            except Exception:
+                await svc.refund(db, user, charged)  # сборка не удалась — вернуть деньги
+                raise
     except svc.ServiceError as e:
         return await message.answer("❌ " + escape(e.message))
     except Exception:

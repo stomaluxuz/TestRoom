@@ -454,6 +454,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "price_presentation": "5000",
     "price_test": "5000",
     "price_referat": "5000",
+    "price_videopres": "15000",  # видео-презентация (озвучка клоном + сборка) — платно, как презентация
     "price_song": "15000",  # песня дорогая — платят ВСЕ (см. charge_feature force=True)
     "card_number": "9860167802934742",
     "card_holder": "ABDULBOSIT ABDURAZOKOV",
@@ -508,7 +509,8 @@ def is_free_user(user: User) -> bool:
     return user.is_teacher or user.id in settings.admin_ids or user.is_pro or user.is_pro_plus
 
 
-_FEATURE_WHAT = {"presentation": "презентацию", "test": "тест", "referat": "реферат", "song": "песню"}
+_FEATURE_WHAT = {"presentation": "презентацию", "test": "тест", "referat": "реферат",
+                 "videopres": "видео-презентацию", "song": "песню"}
 
 
 async def charge_feature(db: AsyncSession, user: User, kind: str, force: bool = False) -> int:

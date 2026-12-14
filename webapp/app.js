@@ -1276,7 +1276,7 @@ async function studentHome() {
     <div class="grid">
       ${gcardWide("courses", "route", t("courses_title"), t("sub_courses"), "blue")}
       ${gcard("presstudio", "monitor", (PRESF[LANG] || PRESF.ru).title, "ИИ", "blue")}
-      ${gcard("videopres", "monitor", (VPT[LANG] || VPT.ru).title.replace("🎬 ", ""), ME.is_pro_plus || ME.is_admin ? "ИИ" : "Pro+", "pink")}
+      ${gcard("videopres", "monitor", (VPT[LANG] || VPT.ru).title.replace("🎬 ", ""), "ИИ", "pink")}
       ${gcard("mytests", "book", t("my_tests_training"), t("sub_open_tests"), "violet")}
       ${gcard("upload", "upload", t("upload_my_test"), t("sub_upload"), "orange")}
       ${ME.song_enabled ? gcard("song", "music", songT().title.replace("🎵 ", ""), pr.song ? fmtSum(pr.song) + " сум" : "", "pink") : ""}
@@ -1860,7 +1860,7 @@ async function teacherHome() {
       ${gcard("createtest", "spark", t("create_test_title"), "ИИ", "orange")}
       ${gcard("studrating", "trophy", t("studrating"), t("studrating_sub"), "amber")}
       ${gcard("presstudio", "monitor", (PRESF[LANG] || PRESF.ru).title, "ИИ", "violet")}
-      ${gcard("videopres", "monitor", (VPT[LANG] || VPT.ru).title.replace("🎬 ", ""), ME.is_pro_plus || ME.is_admin ? "ИИ" : "Pro+", "pink")}
+      ${gcard("videopres", "monitor", (VPT[LANG] || VPT.ru).title.replace("🎬 ", ""), "ИИ", "pink")}
       ${gcard("aichat", "chat", t("ai_assistant"), ME.is_pro_plus || ME.is_admin ? "" : "Pro+", "teal")}
       ${ME.song_enabled ? gcard("song", "music", songT().title.replace("🎵 ", ""), "", "pink") : ""}
       ${gcard("libupload", "library", libT().upload, "", "emerald")}
@@ -2569,6 +2569,8 @@ async function paymentsTab(body) {
       <input id="pt" type="number" min="0" value="${cfg.price_test}">
       <label>Цена реферата (сум)</label>
       <input id="pr" type="number" min="0" value="${cfg.price_referat ?? 5000}">
+      <label>Цена видео-презентации (сум)</label>
+      <input id="pvp" type="number" min="0" value="${cfg.price_videopres ?? 15000}">
       <label>Цена песни (сум) — платят все</label>
       <input id="psg" type="number" min="0" value="${cfg.price_song ?? 15000}">
       <label>Номер карты</label>
@@ -2599,6 +2601,7 @@ async function paymentsTab(body) {
       price_presentation: +document.getElementById("pp").value || 0,
       price_test: +document.getElementById("pt").value || 0,
       price_referat: +document.getElementById("pr").value || 0,
+      price_videopres: +document.getElementById("pvp").value || 0,
       price_song: +document.getElementById("psg").value || 0,
       card_number: document.getElementById("card").value.trim(),
       card_holder: document.getElementById("holder").value.trim(),
@@ -3077,11 +3080,8 @@ const VPT = {
 async function videoPresScreen() {
   try { ME = await api("/api/me"); } catch (e) {}
   const V = VPT[LANG] || VPT.ru;
-  if (!(ME.is_pro_plus || ME.is_admin)) {
-    render(`${langBar()}<h1>${V.title}</h1><div class="card muted">🔒 ${V.pro}</div><button class="link" id="b">${t("back") || "Назад"}</button>`);
-    on("#b", "click", () => back());
-    return;
-  }
+  // Видео-презентация платная для всех, кроме учителя (как презентация) — доступ открыт всем,
+  // оплата спишется при сборке; сервер вернёт 402, если на балансе не хватает.
   let plang = LANG, clipFile = null, pdfFile = null, rec = null, recChunks = [];
 
   function draw() {

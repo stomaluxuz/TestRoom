@@ -198,9 +198,10 @@ async def _run_presentation(uid, target_id, topic, lang, slides, author_name, gr
                 pass
 
 
-async def _run_videopres(uid, target_id, pdf_bytes, lang, clip_bytes):
+async def _run_videopres(uid, target_id, pdf_bytes, lang, clip_bytes, charged: int = 0):
     """Фоновая сборка видео-презентации из приложения: загруженный PDF → слайды → озвучка
-    клоном → FFmpeg → видео в чат с ботом. Тяжёлый FFmpeg внутри videopres идёт через очередь=1."""
+    клоном → FFmpeg → видео в чат с ботом. Тяжёлый FFmpeg внутри videopres идёт через очередь=1.
+    charged — списанная сумма (возвращаем студенту, если сборка не удалась)."""
     import os
     import tempfile
 
@@ -224,11 +225,21 @@ async def _run_videopres(uid, target_id, pdf_bytes, lang, clip_bytes):
                 target_id, BufferedInputFile(blob, name), caption=cap, parse_mode=None)
     except Exception as e:
         log.exception("Фоновая сборка видео-презентации не удалась")
+        if charged:  # возвращаем списанное — генерация не состоялась
+            try:
+                async with dbmod.SessionLocal() as db:
+                    u = await svc.get_or_create_user(db, uid)
+                    await svc.refund(db, u, charged)
+            except Exception:
+                log.exception("Не удалось вернуть средства за видео-презентацию")
         if bot_ref.bot is not None:
             base = e.message if isinstance(e, svc.ServiceError) else {
                 "ru": "Не удалось собрать видео, попробуйте ещё раз.",
                 "uz": "Video tayyorlanmadi, qayta urinib ko'ring.",
                 "en": "Couldn't build the video, please try again."}.get(lang, "Ошибка.")
+            if charged:
+                base += {"ru": " Средства возвращены.", "uz": " Mablag' qaytarildi.",
+                         "en": " You were refunded."}.get(lang, " Средства возвращены.")
             try:
                 await bot_ref.bot.send_message(target_id, "❌ " + base, parse_mode=None)
             except Exception:
@@ -442,6 +453,7 @@ class SettingsIn(BaseModel):
     price_presentation: int | None = Field(None, ge=0, le=100_000_000)
     price_test: int | None = Field(None, ge=0, le=100_000_000)
     price_referat: int | None = Field(None, ge=0, le=100_000_000)
+    price_videopres: int | None = Field(None, ge=0, le=100_000_000)
     price_song: int | None = Field(None, ge=0, le=100_000_000)
     card_number: str | None = None
     card_holder: str | None = None
@@ -592,6 +604,7 @@ def create_app() -> FastAPI:
         data["prices"] = {
             "presentation": svc._price(cfg, "presentation"),
             "test": svc._price(cfg, "test"),
+            "videopres": svc._price(cfg, "videopres"),
             "song": svc._price(cfg, "song"),
         }
         data["song_enabled"] = svc.song_enabled()  # услуга «Песня» доступна (подключён ключ)
@@ -966,11 +979,11 @@ def create_app() -> FastAPI:
     @app.post("/api/voice/sample")
     async def voice_sample(request: Request, user: User = Depends(current_user),
                            db: AsyncSession = Depends(get_db), file: UploadFile = File(...)):
-        """Создать/обновить клон голоса студента из записи (10–15 сек). Только Pro+."""
+        """Создать/обновить клон голоса студента из записи (10–15 сек). Доступно всем
+        (видео-презентация платная для всех, кроме учителя) — голос нужен для её сборки."""
         from . import neuronai
         if not neuronai.is_enabled():
             raise svc.ServiceError("Озвучка недоступна.", 503)
-        svc.require_pro_plus(user)
         data = await file.read()
         if len(data) > 12 * 1024 * 1024:
             raise svc.ServiceError("Файл слишком большой (до 12 МБ).")
@@ -987,7 +1000,6 @@ def create_app() -> FastAPI:
         from . import neuronai
         if not neuronai.is_enabled():
             raise svc.ServiceError("Видео-презентации недоступны.", 503)
-        svc.require_pro_plus(user)
         if not user.voice_id:
             raise svc.ServiceError("Сначала создайте свой голос — запишите образец.", 409)
         pdf_bytes = await pdf.read()
@@ -1003,8 +1015,11 @@ def create_app() -> FastAPI:
             clip_bytes = await clip.read()
             if len(clip_bytes) > 60 * 1024 * 1024:
                 raise svc.ServiceError("Клип слишком большой (до 60 МБ).")
+        # Платно, как презентация: со студента спишется цена, учитель/админ/Pro — бесплатно.
+        # Списываем заранее (сразу вернём 402, если не хватает), при ошибке сборки — вернём.
+        charged = await svc.charge_feature(db, user, "videopres")
         asyncio.create_task(_run_videopres(
-            user.id, request.state.real_user_id, pdf_bytes, lang, clip_bytes))
+            user.id, request.state.real_user_id, pdf_bytes, lang, clip_bytes, charged))
         return {"ok": True, "queued": True}
 
     @app.post("/api/ai/song")
