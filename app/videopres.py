@@ -432,3 +432,57 @@ async def build(title: str, subtitle: str, slides: list[dict], voice_id: str, *,
     narrations = [_narration(sl) for sl in slides]
     return await build_from_images(images, narrations, voice_id, lang=lang,
                                    corner_clip_path=corner_clip_path, title=title, speed=speed)
+
+
+async def assemble_hybrid(intro_path: str, slideshow_path: str, out_path: str, *,
+                          width: int = 1280, height: int = 720, fps: int = 25,
+                          crf: int = 20, timeout: float = 420.0) -> str:
+    """Склеить гибрид: вступление (lipsync-видео студента на весь экран) + слайд-шоу.
+
+    Оба куска приводим к одному формату (WxH, fps, yuv420p, аудио AAC стерео) и соединяем
+    фильтром concat — устойчиво к разным разрешениям/частоте/ориентации входов. Если у куска
+    нет аудио — ffmpeg это обработать не сможет, поэтому гарантируем дорожку заранее (anullsrc).
+
+    Возвращает out_path. Тяжёлая операция — под нашим _render_lock у вызывающего.
+    """
+    W, H = width, height
+
+    async def _has_audio(p: str) -> bool:
+        proc = await asyncio.create_subprocess_exec(
+            "ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
+            "stream=index", "-of", "csv=p=0", p,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        out, _ = await proc.communicate()
+        return bool(out.strip())
+
+    # Нормализуем видео+аудио каждого куска по отдельности (общий формат), потом конкатенируем.
+    td = os.path.dirname(out_path) or "."
+    norm: list[str] = []
+    vf = (f"scale={W}:{H}:force_original_aspect_ratio=decrease,"
+          f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p")
+    for i, src in enumerate((intro_path, slideshow_path)):
+        dst = os.path.join(td, f"_seg{i}.mp4")
+        cmd = ["ffmpeg", "-y", "-i", src]           # вход 0 — всегда сам кусок
+        if await _has_audio(src):
+            audio_map, extra = "0:a", []
+        else:                                        # нет дорожки — подставляем тишину (вход 1)
+            cmd += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
+            audio_map, extra = "1:a", ["-shortest"]
+        cmd += ["-map", "0:v", "-map", audio_map,
+                "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf),
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+                *extra, dst]
+        await _run(cmd, timeout=timeout)
+        norm.append(dst)
+
+    # concat demuxer: куски уже в едином формате -> быстрая склейка без перекодирования.
+    listf = os.path.join(td, "_hybrid_list.txt")
+    with open(listf, "w") as f:
+        for p in norm:
+            f.write(f"file '{os.path.abspath(p)}'\n")
+    await _run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", listf,
+                "-c", "copy", "-movflags", "+faststart", out_path], timeout=timeout)
+    for p in (*norm, listf):
+        with contextlib.suppress(Exception):
+            os.remove(p)
+    return out_path

@@ -6,6 +6,7 @@ name: Deploy to VPS
 #   ANTHROPIC_API_KEY — ключ ИИ. Если задан, при каждом деплое прописывается в /opt/testroom/.env
 #                       (точечно, одну строку; остальной .env не трогаем). Пусто — оставляем как есть.
 #   NEURONAI_API_KEY  — ключ NeuronAI (озвучка/клон голоса для видео-презентаций). Так же точечно.
+#   RUNWARE_API_KEY   — ключ Runware (клон голоса + lipsync для новой видео-презентации). Так же точечно.
 # Деплой также ставит системный ffmpeg (видео-презентации) и tesseract (OCR), если их ещё нет.
 # Прочие ключи (VOYAGE/BOT_TOKEN) уже лежат в /opt/testroom/.env на сервере — их не трогаем.
 
@@ -45,11 +46,13 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           NEURONAI_API_KEY: ${{ secrets.NEURONAI_API_KEY }}
+          RUNWARE_API_KEY: ${{ secrets.RUNWARE_API_KEY }}
         run: |
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no root@212.47.58.69 "bash -s -- '$ANTHROPIC_API_KEY' '$NEURONAI_API_KEY'" <<'EOF'
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no root@212.47.58.69 "bash -s -- '$ANTHROPIC_API_KEY' '$NEURONAI_API_KEY' '$RUNWARE_API_KEY'" <<'EOF'
           set -e
           AKEY="${1:-}"
           NKEY="${2:-}"
+          RKEY="${3:-}"
           tar -xzf /root/upd.tar.gz -C /opt/testroom
           # OCR сканов: системный tesseract + языки (ставим один раз, если ещё нет; сбой не ломает деплой)
           if ! command -v tesseract >/dev/null 2>&1; then
@@ -77,6 +80,15 @@ jobs:
             echo "NEURONAI_API_KEY: обновлён в .env"
           else
             echo "NEURONAI_API_KEY: секрет не задан — .env не трогаем"
+          fi
+          # Ключ Runware (клон голоса + lipsync, новая видео-презентация): так же точечно.
+          if [ -n "$RKEY" ]; then
+            touch /opt/testroom/.env
+            sed -i '/^RUNWARE_API_KEY=/d' /opt/testroom/.env
+            printf 'RUNWARE_API_KEY=%s\n' "$RKEY" >> /opt/testroom/.env
+            echo "RUNWARE_API_KEY: обновлён в .env"
+          else
+            echo "RUNWARE_API_KEY: секрет не задан — .env не трогаем"
           fi
           systemctl restart testroom
           rm -f /root/upd.tar.gz

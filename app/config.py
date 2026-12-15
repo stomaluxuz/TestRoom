@@ -75,6 +75,19 @@ class Settings:
     # Видео-презентация ВРЕМЕННО СКРЫТА (дорабатываем). Вернуть — "0"→"1" ниже или env VIDEOPRES_ENABLED=1.
     videopres_enabled: bool = field(default_factory=lambda: os.getenv("VIDEOPRES_ENABLED", "0") not in ("0", "false", "False", ""))
 
+    # Runware: клон голоса (HeyGen Voice) + lipsync (видео говорящего по аудио). Тяжёлая
+    # генерация идёт на их серверах — наш VPS не виснет. Пусто — выключено (фича скрыта).
+    # Ключ добавляется в настройках окружения/в секретах деплоя как RUNWARE_API_KEY.
+    runware_api_key: str = field(default_factory=lambda: os.getenv("RUNWARE_API_KEY", ""))
+    runware_base: str = field(default_factory=lambda: os.getenv("RUNWARE_BASE", "https://api.runware.ai/v1"))
+    # Модель озвучки/клона: HeyGen Voice Turbo (~$0.000004/символ, клон из одной записи).
+    runware_voice_model: str = field(default_factory=lambda: os.getenv("RUNWARE_VOICE_MODEL", "heygen:voice@1.0-turbo"))
+    # Модель lipsync: PixVerse (~$0.0136/сек, без жёсткого лимита 60с). Альтернатива —
+    # prunaai:p-video@2-pro-lipsync (дороже, режет до 60 сек, но хорошо держит исходное видео).
+    runware_lipsync_model: str = field(default_factory=lambda: os.getenv("RUNWARE_LIPSYNC_MODEL", "pixverse:lipsync@1"))
+    # Макс. ожидание готового видео (сек): генерация 1–2 мин ролика идёт долго.
+    runware_video_timeout: int = field(default_factory=lambda: int(os.getenv("RUNWARE_VIDEO_TIMEOUT", "600")))
+
     # Генерация песен (по умолчанию fal.ai — оплата по факту, без месячного минимума).
     # Пусто — услуга «Песня» выключена (кнопка скрыта, списаний нет).
     song_api_key: str = field(default_factory=lambda: os.getenv("SONG_API_KEY", "") or os.getenv("FAL_KEY", ""))
