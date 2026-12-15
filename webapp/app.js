@@ -3042,7 +3042,7 @@ const VPT = {
         upl_hint: "Загрузите свою презентацию в PDF (экспортируйте из PowerPoint / Google Slides — 1 клик).",
         upl_pdf: "📄 Загрузить PDF", need_pdf: "Загрузите PDF презентации.",
         lang: "Язык озвучки", corner: "Камера в углу (необязательно)",
-        corner_hint: "Короткий клип до ~20 сек (до 25 МБ) — вы появитесь в углу ролика.", pick_file: "Выбрать файл",
+        corner_hint: "Запишите короткий ролик ~20 сек прямо сейчас — вы появитесь в углу видео.", pick_file: "📹 Снять видео",
         make: "🎬 Собрать видео", sending: "Отправляю…",
         queued: "Готовим видео — придёт в чат бота через минуту.", need_topic: "Напишите тему." },
   uz: { title: "🎬 Video-taqdimot", pro: "Faqat Pro+ bilan.",
@@ -3057,7 +3057,7 @@ const VPT = {
         upl_hint: "Taqdimotingizni PDF'da yuklang (PowerPoint / Google Slides'dan eksport qiling — 1 klik).",
         upl_pdf: "📄 PDF yuklash", need_pdf: "Taqdimot PDF'sini yuklang.",
         lang: "Ovoz tili", corner: "Burchakdagi kamera (ixtiyoriy)",
-        corner_hint: "~20 soniyagacha qisqa klip (25 MB gacha) — rolik burchagida ko'rinasiz.", pick_file: "Fayl tanlash",
+        corner_hint: "Hoziroq ~20 soniyalik qisqa rolik yozing — video burchagida ko'rinasiz.", pick_file: "📹 Video olish",
         make: "🎬 Video tayyorlash", sending: "Yuborilmoqda…",
         queued: "Video tayyorlanmoqda — bir daqiqada bot chatiga keladi.", need_topic: "Mavzu yozing." },
   en: { title: "🎬 Video presentation", pro: "Pro+ only.",
@@ -3072,7 +3072,7 @@ const VPT = {
         upl_hint: "Upload your presentation as PDF (export from PowerPoint / Google Slides — 1 click).",
         upl_pdf: "📄 Upload PDF", need_pdf: "Upload a PDF of your presentation.",
         lang: "Voice language", corner: "Corner camera (optional)",
-        corner_hint: "A short clip up to ~20 sec (max 25 MB) — you'll appear in the corner.", pick_file: "Choose file",
+        corner_hint: "Record a short ~20 sec clip right now — you'll appear in the corner.", pick_file: "📹 Record video",
         make: "🎬 Build video", sending: "Sending…",
         queued: "Building your video — it'll arrive in the bot chat shortly.", need_topic: "Type a topic." },
 };
@@ -3115,7 +3115,7 @@ async function videoPresScreen() {
         <div class="langpick" id="vlangpick">${["ru", "uz", "en"].map(l => `<button class="lbtn ${l === plang ? "on" : ""}" data-l="${l}">${l.toUpperCase()}</button>`).join("")}</div>
         <label>${V.corner}</label>
         <p class="muted small">${V.corner_hint}</p>
-        <label class="btn secondary" style="display:inline-block">${V.pick_file}<input id="vclip" type="file" accept="video/*" hidden></label>
+        <label class="btn secondary" style="display:inline-block">${V.pick_file}<input id="vclip" type="file" accept="video/*" capture="user" hidden></label>
         <span id="vclipname" class="muted small"></span>
         <button class="btn" id="vmake" style="margin-top:14px">${V.make}</button>
         <p class="muted small">${V.queued}</p>
