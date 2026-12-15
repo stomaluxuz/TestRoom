@@ -274,8 +274,12 @@ async def _normalize_corner(src: str, td: str, camh: int, *, max_sec: float = 25
     презентацию — это минуты CPU и риск OOM на маленьком VPS."""
     out = os.path.join(td, "cam_norm.mp4")
     # crf 18 (почти без потерь) + lanczos — чтобы лектор в углу был чётким, а не «мыльным».
+    # ВАЖНО: НЕ добавлять force_original_aspect_ratio к scale=-2 — он отменяет округление
+    # ширины до чётной, и для вертикального клипа с телефона выходит нечётная ширина (напр. 137),
+    # а libx264+yuv420p её не кодирует («Error while opening encoder … width or height»).
+    # scale=-2:{camh} сам держит высоту camh и чётную ширину по пропорции.
     await _run(["ffmpeg", "-y", "-t", f"{max_sec}", "-i", src, "-an",
-                "-vf", f"scale=-2:{camh}:force_original_aspect_ratio=decrease:flags=lanczos,fps=30,setsar=1",
+                "-vf", f"scale=-2:{camh}:flags=lanczos,fps=30,setsar=1",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
                 "-movflags", "+faststart", out], timeout=180.0)
     return out
