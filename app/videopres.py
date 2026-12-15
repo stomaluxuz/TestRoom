@@ -313,6 +313,7 @@ async def build_from_images(slide_images: list[bytes], narrations: list[str], vo
         img_paths: list[str] = []
         had_text = any((t or "").strip() for t in narrations)
         voiced_ok = [False] * len(narrations)
+        fail_reasons: list[str] = []
 
         async def _voice_slide(i: int, text: str) -> None:
             """Озвучить один слайд в a{i}.mp3 (или тишина при пустом тексте/сбое)."""
@@ -325,7 +326,8 @@ async def build_from_images(slide_images: list[bytes], narrations: list[str], vo
                 try:
                     audio = await neuronai.synthesize(spoken[:900], voice_id, language=lang,
                                                       speed=speed, quality="high")
-                except Exception:  # ЛЮБОЙ сбой слайда → тишина, всё видео не рушим
+                except Exception as e:  # ЛЮБОЙ сбой слайда → тишина, всё видео не рушим
+                    fail_reasons.append(str(e))
                     await _silence(ap)
                     return
             with open(ap, "wb") as f:
@@ -335,8 +337,12 @@ async def build_from_images(slide_images: list[bytes], narrations: list[str], vo
         # Озвучиваем слайды ПАРАЛЛЕЛЬНО (с ограничением) — последовательно это главный тормоз.
         await asyncio.gather(*(_voice_slide(i, t) for i, t in enumerate(narrations)))
 
-        # был текст, но ничего не озвучилось (сбой NeuronAI) — не отдаём немое видео
+        # был текст, но ничего не озвучилось — не отдаём немое видео, объясняем причину
         if had_text and not any(voiced_ok):
+            if any(("balance" in r.lower() or "кредит" in r.lower()) for r in fail_reasons):
+                raise neuronai.NeuronAIError(
+                    "Закончились кредиты озвучки (NeuronAI). Пополните баланс на my.neuronai.uz "
+                    "и попробуйте снова.")
             raise neuronai.NeuronAIError("Не удалось озвучить презентацию, попробуйте ещё раз.")
 
         # Длительности и картинки — строго по порядку слайдов
