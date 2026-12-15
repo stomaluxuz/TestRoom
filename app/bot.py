@@ -43,7 +43,7 @@ from .parsers import (
 )
 from .ai import generate_referat, generate_slides, generate_test_questions
 from .present import (
-    PRESENT_EXAMPLE, build_presentation, build_presentation_both, build_pptx, build_referat_docx, build_test_docx,
+    PRESENT_EXAMPLE, build_presentation_both, build_pptx, build_referat_docx, build_test_docx,
 )
 from .universities import UNIVERSITIES
 from . import limits
@@ -537,7 +537,6 @@ async def make_test_count(message: Message, state: FSMContext):
     n = max(1, min(int(digits), 150))
     topic, lang = data.get("topic", ""), data.get("lang", "ru")
     material = data.get("material", "")
-    strict = bool(data.get("strict"))
     difficulty = data.get("difficulty", "medium")
     # Списываем стоимость заранее (для студентов). Преподаватели — бесплатно (charged=0).
     async with dbmod.SessionLocal() as db:
@@ -637,7 +636,7 @@ async def _save_ai_test(reply_to: Message, from_user, state: FSMContext, subject
     async with dbmod.SessionLocal() as db:
         user = await svc.get_or_create_user(db, from_user.id, from_user.username)
         try:
-            test = await svc.create_test(db, user, subject_id, title, questions)
+            await svc.create_test(db, user, subject_id, title, questions)
         except svc.ServiceError as e:
             return await reply_to.answer("❌ " + escape(e.message))
     await _sweep(reply_to.bot, reply_to.chat.id)  # убираем всю служебную переписку, файл остаётся
@@ -982,7 +981,7 @@ async def vp_voice(message: Message, state: FSMContext):
     src = message.voice or message.audio
     buf = await message.bot.download(src.file_id)
     audio = buf.read()
-    wait = await _say(message, _vp("voice_wait", ui))
+    await _say(message, _vp("voice_wait", ui))
     try:
         async with dbmod.SessionLocal() as db:
             user = await svc.get_or_create_user(db, message.from_user.id, message.from_user.username)
@@ -1040,7 +1039,7 @@ async def _vp_generate(message: Message, state: FSMContext, clip_path):
         wait_msg += {"ru": f"\n📊 В очереди перед вами: {ahead}.",
                      "uz": f"\n📊 Navbatda oldingizda: {ahead}.",
                      "en": f"\n📊 Ahead of you in queue: {ahead}."}.get(ui, f"\n📊 В очереди: {ahead}.")
-    wait = await _say(message, wait_msg)
+    await _say(message, wait_msg)
     try:
         async with dbmod.SessionLocal() as db, videopres.job_slot():
             user = await svc.get_or_create_user(db, message.from_user.id, message.from_user.username)

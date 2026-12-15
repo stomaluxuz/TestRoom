@@ -957,7 +957,7 @@ def create_app() -> FastAPI:
                     chat_id, BufferedInputFile(png, filename="result.jpg"),
                     caption=caption, parse_mode=None,
                 )
-            except Exception as e2:
+            except Exception:
                 log.exception("send_document карточки тоже не прошёл")
                 raise svc.ServiceError(
                     f"Не удалось отправить карточку: {type(e).__name__}: {str(e)[:150]}", 502

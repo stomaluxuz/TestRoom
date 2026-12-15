@@ -2431,9 +2431,15 @@ async def library_doc_file(db: AsyncSession, doc_id: int, allow_pending: bool = 
     d = await db.get(LibraryDoc, doc_id)
     if d is None or (d.status != "approved" and not allow_pending):
         raise ServiceError("Материал не найден.", 404)
+
+    def _read(path: str) -> bytes:
+        with open(path, "rb") as f:
+            return f.read()
+
     try:
-        with open(d.path, "rb") as f:
-            return d.filename, f.read()
+        # чтение большого файла книги — в потоке, иначе блокирует общий event loop
+        # (а значит и бота) на всё время чтения с диска.
+        return d.filename, await asyncio.to_thread(_read, d.path)
     except OSError:
         raise ServiceError("Файл не найден на сервере.", 404)
 

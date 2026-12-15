@@ -3,6 +3,22 @@
 
 const tg = window.Telegram ? window.Telegram.WebApp : null;
 const $app = document.getElementById("app");
+
+/* Подтверждение действия. В Telegram-WebView (особенно на iPhone) нативный confirm()
+   часто НЕ показывается — кнопка «залипает». Используем родной диалог Telegram
+   (showConfirm), а вне Telegram (dev-браузер / старый клиент) — откат на window.confirm.
+   Возвращает Promise<boolean>; вызывать как: if (!await askConfirm(msg)) return; */
+function askConfirm(msg) {
+  return new Promise(resolve => {
+    try {
+      if (tg && typeof tg.showConfirm === "function") {
+        tg.showConfirm(String(msg), ok => resolve(!!ok));
+        return;
+      }
+    } catch (e) { /* упало — пробуем нативный ниже */ }
+    try { resolve(window.confirm(msg)); } catch (e) { resolve(false); }
+  });
+}
 const devUser = new URLSearchParams(location.search).get("dev");
 
 let ME = null;
@@ -666,7 +682,7 @@ function nameScreen() {
 /* ---------------------------------------------------------------- смена роли */
 
 async function switchToStudent() {
-  if (!confirm(t("confirm_student"))) return;
+  if (!await askConfirm(t("confirm_student"))) return;
   try {
     await api("/api/me/role", { json: { role: "student" } });
     ME = await api("/api/me"); updateActBar();
@@ -1592,7 +1608,7 @@ async function topicScreen({ id }) {
     }
     async function finishTest() {
       const left = chosen.filter(x => x === null).length;
-      if (left && !confirm(L.confirm.replace("{n}", left))) return;
+      if (left && !await askConfirm(L.confirm.replace("{n}", left))) return;
       let correct = 0;
       qs.forEach((q, k) => { if (chosen[k] === q.correct) correct++; });
       try { await api(`/api/courses/topics/${id}/test`, { json: { correct, total: qs.length } }); } catch (e) {}
@@ -1959,7 +1975,7 @@ async function subjectScreen(params = {}) {
   onAll(".open", "click", el => go(testScreen, { id: +el.dataset.id }));
   on("#upload", "click", () => go(testCreateScreen, { subject_id: s.id }));
   onAll(".delsubj", "click", async el => {
-    if (!confirm(t("confirm_del_subject").replace("{n}", el.dataset.n))) return;
+    if (!await askConfirm(t("confirm_del_subject").replace("{n}", el.dataset.n))) return;
     try { await api(`/api/teacher/subjects/${el.dataset.id}`, { method: "DELETE" }); toast(t("subject_deleted")); back(); }
     catch (e) { toast(e.message); }
   });
@@ -2035,7 +2051,7 @@ async function testScreen({ id }) {
     on("#cancelttl", "click", () => go(testScreen, { id }, true));
   });
   on("#del", "click", async () => {
-    if (!confirm(t("confirm_del_test").replace("{n}", test.title))) return;
+    if (!await askConfirm(t("confirm_del_test").replace("{n}", test.title))) return;
     try {
       await api(`/api/teacher/tests/${id}`, { method: "DELETE" });
       haptic("success"); toast(t("test_deleted")); back();
@@ -2117,11 +2133,11 @@ async function liveScreen({ id }) {
     }, 1000);
     timers.push(liveScreen._tick);
     onAll(".kick", "click", async el => {
-      if (!confirm(t("confirm_remove").replace("{n}", el.dataset.n))) return;
+      if (!await askConfirm(t("confirm_remove").replace("{n}", el.dataset.n))) return;
       try { await api(`/api/teacher/sessions/${id}/kick`, { json: { attempt_id: +el.dataset.a } }); load(); } catch (e) { toast(e.message); }
     });
     on("#finish", "click", async () => {
-      if (!confirm(t("confirm_finish"))) return;
+      if (!await askConfirm(t("confirm_finish"))) return;
       try { await api(`/api/teacher/sessions/${id}/finish`, { method: "POST" }); clearTimers(); go(resultsScreen, { id }, true); } catch (e) { toast(e.message); }
     });
     first = false;
@@ -2404,7 +2420,7 @@ function questionForm({ testId, q }) {
       } catch (e) { toast(e.message); }
     });
     on("#del", "click", async () => {
-      if (!confirm(t("confirm_del_question"))) return;
+      if (!await askConfirm(t("confirm_del_question"))) return;
       try { await api(`/api/teacher/questions/${q.id}`, { method: "DELETE" }); toast(t("deleted")); back(); } catch (e) { toast(e.message); }
     });
   };
@@ -2542,7 +2558,7 @@ function broadcastTab(body) {
   const send = async (audience, label) => {
     const text = document.getElementById("msg").value.trim();
     if (!text) return toast("Введите текст сообщения");
-    if (!confirm(`Отправить сообщение ${label}?`)) return;
+    if (!await askConfirm(`Отправить сообщение ${label}?`)) return;
     try {
       const r = await api("/api/admin/broadcast", { json: { audience, text } });
       toast(`Рассылка запущена: ${r.queued} чел. Отчёт придёт в бот.`); haptic("success");
@@ -2615,7 +2631,7 @@ async function paymentsTab(body) {
     const amount = +document.getElementById("gamt").value || 0;
     const notify = document.getElementById("gnotify").checked;
     if (amount < 1) return toast("Введите сумму");
-    if (!confirm(`Начислить ${fmtSum(amount)} сум ${label}?`)) return;
+    if (!await askConfirm(`Начислить ${fmtSum(amount)} сум ${label}?`)) return;
     try {
       const r = await api("/api/admin/grant", { json: { audience, amount, notify } });
       toast(`Начислено ${r.granted} чел. по ${fmtSum(r.amount)} сум`); haptic("success");
@@ -2638,7 +2654,7 @@ async function paymentsTab(body) {
     onAll("[data-no]", "click", e => decide(e.dataset.no, false));
   }
   async function decide(id, approve) {
-    if (!confirm(approve ? "Подтвердить оплату и зачислить баланс?" : "Отклонить заявку?")) return;
+    if (!await askConfirm(approve ? "Подтвердить оплату и зачислить баланс?" : "Отклонить заявку?")) return;
     try {
       await api(`/api/admin/topups/${id}/decide`, { json: { approve } });
       toast(approve ? "Зачислено ✅" : "Отклонено"); haptic("success");
@@ -2692,7 +2708,7 @@ async function libraryTab(body) {
     catch (e) { toast(e.message); }
   }
   async function decide(id, approve) {
-    if (!confirm(approve ? "Одобрить материал? Он станет виден студентам." : "Отклонить материал?")) return;
+    if (!await askConfirm(approve ? "Одобрить материал? Он станет виден студентам." : "Отклонить материал?")) return;
     try {
       await api(`/api/admin/library/docs/${id}/decide`, { json: { approve } });
       toast(approve ? "Одобрено ✅" : "Отклонено"); haptic("success");
@@ -2720,7 +2736,7 @@ async function libraryTab(body) {
     catch (e) { toast(e.message); }
   }
   async function del(id) {
-    if (!confirm("Удалить предмет? (можно только если в нём нет материалов)")) return;
+    if (!await askConfirm("Удалить предмет? (можно только если в нём нет материалов)")) return;
     try { await api(`/api/admin/library/subjects/${id}`, { method: "DELETE" }); toast("Удалено"); reloadSubs(); }
     catch (e) { toast(e.message); }
   }
@@ -2788,7 +2804,7 @@ async function coursesTab(body) {
         <button class="link danger" data-del="${c.id}" style="margin-top:4px">🗑 Удалить</button>
       </div>`).join("") : `<div class="card muted">Пока нет курсов.</div>`;
     onAll("[data-del]", "click", async e => {
-      if (!confirm("Удалить курс со всеми темами?")) return;
+      if (!await askConfirm("Удалить курс со всеми темами?")) return;
       try { await api(`/api/admin/courses/${e.dataset.del}`, { method: "DELETE" }); toast("Удалено"); coursesTab(body); }
       catch (err) { toast(err.message); }
     });
@@ -2874,14 +2890,14 @@ function adminTeacherScreen({ t }) {
   on("#ok", "click", () => act("decide", { approve: true }, "Заявка одобрена"));
   on("#no", "click", () => act("decide", { approve: false }, "Заявка отклонена"));
   on("#pro", "click", () => act("pro", { days: +document.getElementById("days").value }, "Pro выдан"));
-  on("#unpro", "click", () => { if (confirm("Снять Pro-подписку? Пользователь перейдёт на бесплатный тариф.")) act("unpro", {}, "Pro снят"); });
+  on("#unpro", "click", async () => { if (await askConfirm("Снять Pro-подписку? Пользователь перейдёт на бесплатный тариф.")) act("unpro", {}, "Pro снят"); });
   on("#proplus", "click", () => act("proplus", { days: +document.getElementById("ppdays").value }, "Pro+ выдан"));
-  on("#unproplus", "click", () => { if (confirm("Снять Pro+?")) act("unproplus", {}, "Pro+ снят"); });
-  on("#demote", "click", () => {
-    if (confirm(`Снять роль преподавателя у «${t.name || t.id}»? Он станет обычным пользователем (Pro тоже снимется). Тесты и история сохранятся, роль можно вернуть при новой заявке.`))
+  on("#unproplus", "click", async () => { if (await askConfirm("Снять Pro+?")) act("unproplus", {}, "Pro+ снят"); });
+  on("#demote", "click", async () => {
+    if (await askConfirm(`Снять роль преподавателя у «${t.name || t.id}»? Он станет обычным пользователем (Pro тоже снимется). Тесты и история сохранятся, роль можно вернуть при новой заявке.`))
       act("remove", {}, "Роль преподавателя снята");
   });
-  on("#block", "click", () => { if (confirm(t.blocked ? "Разблокировать?" : "Заблокировать преподавателя?")) act("block", { blocked: !t.blocked }, "Готово"); });
+  on("#block", "click", async () => { if (await askConfirm(t.blocked ? "Разблокировать?" : "Заблокировать преподавателя?")) act("block", { blocked: !t.blocked }, "Готово"); });
   on("#chat", "click", () => { const u = "https://t.me/" + t.username; tg ? tg.openTelegramLink(u) : window.open(u); });
   on("#enter", "click", async () => {
     try {
@@ -4248,7 +4264,7 @@ async function quizHostScreen({ game_id }) {
       load();
     });
     on("#end", "click", async () => {
-      if (!confirm(Q.finish_btn + "?")) return;
+      if (!await askConfirm(Q.finish_btn + "?")) return;
       try { await api(`/api/quiz/${game_id}/end`, { method: "POST" }); } catch (e) { toast(e.message); }
       load();
     });
@@ -4584,7 +4600,7 @@ async function mafiaPlayScreen({ game_id, player_id }) {
     });
     on("#mforce", "click", async () => { try { await api(`/api/mafia/${game_id}/force`, { method: "POST" }); } catch (e) { toast(e.message); } load(); });
     on("#mhome", "click", home);
-    on("#mend", "click", async () => { if (!confirm(M.end_btn + "?")) return; try { await api(`/api/mafia/${game_id}/end`, { method: "POST" }); } catch (e) { toast(e.message); } load(); });
+    on("#mend", "click", async () => { if (!await askConfirm(M.end_btn + "?")) return; try { await api(`/api/mafia/${game_id}/end`, { method: "POST" }); } catch (e) { toast(e.message); } load(); });
     onAll(".mtargets .mtile", "click", el => post(d.phase === "vote" ? "vote" : "action", +el.dataset.t));
     // подсветка своего ночного выбора
     if (d.phase === "night" && d.night && d.night.acted) {
