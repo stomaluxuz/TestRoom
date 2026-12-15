@@ -118,6 +118,11 @@ async def run():
     web = _server()
     web_task = asyncio.create_task(web.serve(sockets=[_make_socket()]), name="web")
     tasks = [web_task]
+    if settings.watchdog_enabled:
+        from .watchdog import LoopWatchdog
+
+        tasks.append(LoopWatchdog(settings.watchdog_stall_ms).start())
+        log.info("Монитор задержек event loop: включён (порог %s мс)", settings.watchdog_stall_ms)
     bot = None
     if settings.run_bot:
         if not settings.bot_token:

@@ -157,5 +157,13 @@ class Settings:
     # Час локального времени (UTC+tz_offset_hours), когда отправлять бэкап.
     backup_hour: int = field(default_factory=lambda: int(os.getenv("BACKUP_HOUR", "4")))
 
+    # Монитор задержек event loop: ловит «подвисания» (когда что-то надолго заняло общий цикл
+    # и бот/Mini App перестают отвечать всем). Отдельный поток следит за «пульсом» цикла и при
+    # зависании дольше порога пишет в журнал (journalctl -u testroom | grep watchdog) предупреждение
+    # и стек — КАКОЙ код застопорил цикл. Почти бесплатно; выключить — WATCHDOG=0.
+    watchdog_enabled: bool = field(default_factory=lambda: os.getenv("WATCHDOG", "1") == "1")
+    # Порог зависания в миллисекундах: дольше — пишем в журнал со стеком.
+    watchdog_stall_ms: int = field(default_factory=lambda: int(os.getenv("WATCHDOG_STALL_MS", "500")))
+
 
 settings = Settings()
