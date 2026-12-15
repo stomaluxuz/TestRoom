@@ -1276,7 +1276,7 @@ async function studentHome() {
     <div class="grid">
       ${gcardWide("courses", "route", t("courses_title"), t("sub_courses"), "blue")}
       ${gcard("presstudio", "monitor", (PRESF[LANG] || PRESF.ru).title, "ИИ", "blue")}
-      ${gcard("videopres", "monitor", (VPT[LANG] || VPT.ru).title.replace("🎬 ", ""), "ИИ", "pink")}
+      ${ME.videopres_enabled ? gcard("videopres", "monitor", (VPT[LANG] || VPT.ru).title.replace("🎬 ", ""), "ИИ", "pink") : ""}
       ${gcard("mytests", "book", t("my_tests_training"), t("sub_open_tests"), "violet")}
       ${gcard("upload", "upload", t("upload_my_test"), t("sub_upload"), "orange")}
       ${ME.song_enabled ? gcard("song", "music", songT().title.replace("🎵 ", ""), pr.song ? fmtSum(pr.song) + " сум" : "", "pink") : ""}
@@ -1860,7 +1860,7 @@ async function teacherHome() {
       ${gcard("createtest", "spark", t("create_test_title"), "ИИ", "orange")}
       ${gcard("studrating", "trophy", t("studrating"), t("studrating_sub"), "amber")}
       ${gcard("presstudio", "monitor", (PRESF[LANG] || PRESF.ru).title, "ИИ", "violet")}
-      ${gcard("videopres", "monitor", (VPT[LANG] || VPT.ru).title.replace("🎬 ", ""), "ИИ", "pink")}
+      ${ME.videopres_enabled ? gcard("videopres", "monitor", (VPT[LANG] || VPT.ru).title.replace("🎬 ", ""), "ИИ", "pink") : ""}
       ${gcard("aichat", "chat", t("ai_assistant"), ME.is_pro_plus || ME.is_admin ? "" : "Pro+", "teal")}
       ${ME.song_enabled ? gcard("song", "music", songT().title.replace("🎵 ", ""), "", "pink") : ""}
       ${gcard("libupload", "library", libT().upload, "", "emerald")}

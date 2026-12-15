@@ -72,6 +72,8 @@ class Settings:
     videopres_max_slides: int = field(default_factory=lambda: int(os.getenv("VIDEOPRES_MAX_SLIDES", "25")))
     # Скорость озвучки (0.5–2; <1 — медленнее/разборчивее). По умолчанию чуть медленнее обычного.
     videopres_speed: float = field(default_factory=lambda: float(os.getenv("VIDEOPRES_SPEED", "0.9")))
+    # Видео-презентация ВРЕМЕННО СКРЫТА (дорабатываем). Вернуть — "0"→"1" ниже или env VIDEOPRES_ENABLED=1.
+    videopres_enabled: bool = field(default_factory=lambda: os.getenv("VIDEOPRES_ENABLED", "0") not in ("0", "false", "False", ""))
 
     # Генерация песен (по умолчанию fal.ai — оплата по факту, без месячного минимума).
     # Пусто — услуга «Песня» выключена (кнопка скрыта, списаний нет).

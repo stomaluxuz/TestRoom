@@ -965,7 +965,7 @@ async def vp_start(message: Message, state: FSMContext):
         user = await svc.get_or_create_user(db, message.from_user.id, message.from_user.username)
         ui = getattr(user, "lang", None) or "ru"
         has_voice = bool(user.voice_id)
-    if not neuronai.is_enabled():
+    if not svc.videopres_enabled() or not neuronai.is_enabled():
         return await message.answer(_vp("off", ui))
     # Платно для всех, кроме учителя (как презентация) — оплата спишется при сборке видео.
     await state.update_data(ui_lang=ui)

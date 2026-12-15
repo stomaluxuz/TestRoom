@@ -540,6 +540,11 @@ def song_enabled() -> bool:
     return bool(settings.song_api_key)
 
 
+def videopres_enabled() -> bool:
+    """Видео-презентация включена (флаг в настройках). Временно скрыта на доработку."""
+    return bool(settings.videopres_enabled)
+
+
 async def refund(db: AsyncSession, user: User, amount: int):
     """Вернуть списанную сумму на баланс (если генерация не удалась)."""
     if amount and amount > 0:

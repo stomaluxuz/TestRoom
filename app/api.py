@@ -621,6 +621,7 @@ def create_app() -> FastAPI:
             "song": svc._price(cfg, "song"),
         }
         data["song_enabled"] = svc.song_enabled()  # услуга «Песня» доступна (подключён ключ)
+        data["videopres_enabled"] = svc.videopres_enabled()  # видео-презентация включена (не на доработке)
         if user.is_teacher:
             data["active_session"] = await svc.active_session(db, user)
         return data
@@ -995,6 +996,8 @@ def create_app() -> FastAPI:
         """Создать/обновить клон голоса студента из записи (10–15 сек). Доступно всем
         (видео-презентация платная для всех, кроме учителя) — голос нужен для её сборки."""
         from . import neuronai
+        if not svc.videopres_enabled():
+            raise svc.ServiceError("Видео-презентации временно недоступны.", 503)
         if not neuronai.is_enabled():
             raise svc.ServiceError("Озвучка недоступна.", 503)
         data = await file.read()
@@ -1011,6 +1014,8 @@ def create_app() -> FastAPI:
         """Режим «Генерировать»: студент загрузил свою презентацию (PDF) → клон озвучивает.
         Собираем В ФОНЕ, готовое видео — в чат с ботом. Опц. clip — камера в углу."""
         from . import neuronai
+        if not svc.videopres_enabled():
+            raise svc.ServiceError("Видео-презентации временно недоступны.", 503)
         if not neuronai.is_enabled():
             raise svc.ServiceError("Видео-презентации недоступны.", 503)
         if not user.voice_id:
