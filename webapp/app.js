@@ -3043,6 +3043,7 @@ const VPT = {
         upl_pdf: "📄 Загрузить PDF", need_pdf: "Загрузите PDF презентации.",
         lang: "Язык озвучки", corner: "Камера в углу (необязательно)",
         corner_hint: "Запишите короткий ролик ~20 сек прямо сейчас — вы появитесь в углу видео.", pick_file: "📹 Снять видео",
+        too_big: "Ролик слишком большой (до 25 МБ). Снимите короткий — до ~20 сек.",
         make: "🎬 Собрать видео", sending: "Отправляю…",
         queued: "Готовим видео — придёт в чат бота через минуту.", need_topic: "Напишите тему." },
   uz: { title: "🎬 Video-taqdimot", pro: "Faqat Pro+ bilan.",
@@ -3058,6 +3059,7 @@ const VPT = {
         upl_pdf: "📄 PDF yuklash", need_pdf: "Taqdimot PDF'sini yuklang.",
         lang: "Ovoz tili", corner: "Burchakdagi kamera (ixtiyoriy)",
         corner_hint: "Hoziroq ~20 soniyalik qisqa rolik yozing — video burchagida ko'rinasiz.", pick_file: "📹 Video olish",
+        too_big: "Rolik juda katta (25 MB gacha). Qisqa oling — ~20 soniyagacha.",
         make: "🎬 Video tayyorlash", sending: "Yuborilmoqda…",
         queued: "Video tayyorlanmoqda — bir daqiqada bot chatiga keladi.", need_topic: "Mavzu yozing." },
   en: { title: "🎬 Video presentation", pro: "Pro+ only.",
@@ -3073,6 +3075,7 @@ const VPT = {
         upl_pdf: "📄 Upload PDF", need_pdf: "Upload a PDF of your presentation.",
         lang: "Voice language", corner: "Corner camera (optional)",
         corner_hint: "Record a short ~20 sec clip right now — you'll appear in the corner.", pick_file: "📹 Record video",
+        too_big: "Clip is too large (max 25 MB). Record a short one — up to ~20 sec.",
         make: "🎬 Build video", sending: "Sending…",
         queued: "Building your video — it'll arrive in the bot chat shortly.", need_topic: "Type a topic." },
 };
@@ -3135,7 +3138,15 @@ async function videoPresScreen() {
     const recBtn = document.getElementById("vrec");
     if (recBtn) recBtn.addEventListener("click", toggleRec);
     const clipInp = document.getElementById("vclip");
-    if (clipInp) clipInp.addEventListener("change", e => { clipFile = e.target.files[0] || null; const n = document.getElementById("vclipname"); if (n) n.textContent = clipFile ? " ✓ " + clipFile.name : ""; });
+    if (clipInp) clipInp.addEventListener("change", e => {
+      const f = e.target.files[0] || null;
+      const n = document.getElementById("vclipname");
+      if (f && f.size > 25 * 1024 * 1024) {  // слишком большой ролик из медиатеки — отклоняем сразу
+        clipFile = null; e.target.value = ""; if (n) n.textContent = "";
+        toast(V.too_big); haptic("error"); return;
+      }
+      clipFile = f; if (n) n.textContent = clipFile ? " ✓ " + clipFile.name : "";
+    });
     const makeBtn = document.getElementById("vmake");
     if (makeBtn) makeBtn.addEventListener("click", generate);
   }
@@ -3186,6 +3197,9 @@ async function videoPresScreen() {
 
   async function generate() {
     if (!pdfFile) { toast(V.need_pdf); return; }
+    // Ролик из медиатеки может быть огромным — отсекаем ДО загрузки (25 МБ), чтобы не грузить
+    // сотни МБ по LTE и не ждать отказ от сервера.
+    if (clipFile && clipFile.size > 25 * 1024 * 1024) { toast(V.too_big); return; }
     const btn = document.getElementById("vmake"), old = btn.textContent;
     btn.disabled = true; btn.textContent = V.sending;
     try {
