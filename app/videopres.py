@@ -23,6 +23,8 @@ from .slides_pdf import render_slides
 
 # Очередь = 1: одновременно идёт только ОДНА FFmpeg-склейка (защита 1 ГБ VPS от перегруза/OOM).
 _render_lock = asyncio.Semaphore(1)
+# Озвучку слайдов делаем параллельно, но не больше 3 запросов к NeuronAI разом (скорость без перегруза).
+_tts_lock = asyncio.Semaphore(3)
 
 # Префиксы строк-подписей к фото/рисункам/таблицам/источникам — их НЕ озвучиваем.
 _CAPTION_PREFIXES = (
@@ -152,7 +154,8 @@ def _ocr_page(page, langs: str = "rus+uzb+eng") -> str:
             return ""
         pix = page.get_pixmap(dpi=150, alpha=False)  # повыше для качества OCR
         im = Image.open(io.BytesIO(pix.tobytes("png")))
-        txt = pytesseract.image_to_string(im, lang=langs) or ""
+        # timeout: застрявший tesseract не должен держать поток (и всю сборку) бесконечно
+        txt = pytesseract.image_to_string(im, lang=langs, timeout=30) or ""
         # ВАЖНО: сохраняем разбивку по строкам (чистим пробелы внутри строки, но НЕ склеиваем
         # строки в одну) — иначе _clean_narration не сможет отсеять подписи/номера и расставить паузы.
         lines = [" ".join(ln.split()) for ln in txt.splitlines()]
@@ -281,34 +284,43 @@ async def build_from_images(slide_images: list[bytes], narrations: list[str], vo
         audio_paths: list[str] = []
         durations: list[float] = []
         img_paths: list[str] = []
-        had_text = False
-        voiced = 0
-        for i, (img, text) in enumerate(zip(slide_images, narrations)):
+        had_text = any((t or "").strip() for t in narrations)
+        voiced_ok = [False] * len(narrations)
+
+        async def _voice_slide(i: int, text: str) -> None:
+            """Озвучить один слайд в a{i}.mp3 (или тишина при пустом тексте/сбое)."""
             ap = os.path.join(td, f"a{i}.mp3")
             spoken = (text or "").strip()
-            if spoken:
-                had_text = True
-                try:
-                    audio = await neuronai.synthesize(spoken[:1500], voice_id, language=lang,
-                                                      speed=speed, quality="high")
-                    with open(ap, "wb") as f:
-                        f.write(audio)
-                    voiced += 1
-                except neuronai.NeuronAIError:
-                    await _silence(ap)  # сбой озвучки конкретного слайда → тишина, видео не рушим
-            else:
+            if not spoken:
                 await _silence(ap)
-            d = await _probe_duration(ap)
-            durations.append(max(1.2, d) + 0.35)  # маленький хвост-пауза между слайдами
+                return
+            async with _tts_lock:  # ограничиваем одновременные запросы к NeuronAI
+                try:
+                    audio = await neuronai.synthesize(spoken[:900], voice_id, language=lang,
+                                                      speed=speed, quality="high")
+                except neuronai.NeuronAIError:
+                    await _silence(ap)  # сбой озвучки слайда → тишина, видео не рушим
+                    return
+            with open(ap, "wb") as f:
+                f.write(audio)
+            voiced_ok[i] = True
+
+        # Озвучиваем слайды ПАРАЛЛЕЛЬНО (с ограничением) — последовательно это главный тормоз.
+        await asyncio.gather(*(_voice_slide(i, t) for i, t in enumerate(narrations)))
+
+        # был текст, но ничего не озвучилось (сбой NeuronAI) — не отдаём немое видео
+        if had_text and not any(voiced_ok):
+            raise neuronai.NeuronAIError("Не удалось озвучить презентацию, попробуйте ещё раз.")
+
+        # Длительности и картинки — строго по порядку слайдов
+        for i, img in enumerate(slide_images):
+            ap = os.path.join(td, f"a{i}.mp3")
+            durations.append(max(1.2, await _probe_duration(ap)) + 0.35)  # хвост-пауза между слайдами
             audio_paths.append(ap)
             p = os.path.join(td, f"s{i}.png")
             with open(p, "wb") as f:
                 f.write(img)
             img_paths.append(p)
-
-        # был текст, но ничего не озвучилось (сбой NeuronAI) — не отдаём немое видео
-        if had_text and voiced == 0:
-            raise neuronai.NeuronAIError("Не удалось озвучить презентацию, попробуйте ещё раз.")
 
         # список кадров с длительностями (concat demuxer) — последний кадр дублируем (требование формата)
         with open(os.path.join(td, "imgs.txt"), "w") as f:
@@ -336,19 +348,24 @@ async def build_from_images(slide_images: list[bytes], narrations: list[str], vo
                 # ужимаем клип камеры заранее (до уголка) — тогда наложение дешёвое и не висит
                 cam_src = await _normalize_corner(corner_clip_path, td, camh)
                 cmd += ["-stream_loop", "-1", "-i", cam_src]
-                # fps=30 на фоне ОБЯЗАТЕЛЕН: слайды-картинки дают 1 кадр на слайд, а overlay
-                # синхронит выдачу по кадрам фона — без этого камера «замерзает» (как фото).
+                # с камерой нужен нормальный fps (плавное видео в углу); fps на фоне ОБЯЗАТЕЛЕН:
+                # слайды дают 1 кадр на слайд, а overlay синхронит выдачу по кадрам фона.
+                fps, tune = 24, []
                 fc = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=decrease,"
-                      f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30[bg];"
+                      f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}[bg];"
                       f"[2:v]setsar=1[cam];"
                       f"[bg][cam]overlay=W-w-24:H-h-24:shortest=0[v]")
                 maps = ["-map", "[v]", "-map", "1:a"]
             else:
+                # Слайд-шоу из статичных картинок: 30 fps не нужен. Низкий fps + tune stillimage
+                # кратно ускоряют кодирование на слабом VPS (меньше кадров) — главная защита от «зависания».
+                fps, tune = 10, ["-tune", "stillimage"]
                 fc = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=decrease,"
                       f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1[v]")
                 maps = ["-map", "[v]", "-map", "1:a"]
             cmd += ["-filter_complex", fc, *maps,
-                    "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-r", "30",
+                    "-c:v", "libx264", "-preset", "ultrafast", *tune, "-threads", "0",
+                    "-pix_fmt", "yuv420p", "-r", str(fps),
                     "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", out]
             await _run(cmd)
 

@@ -69,18 +69,19 @@ async def synthesize(text: str, voice_id: str | None, *, language: str = "ru",
     if speed is not None:
         body["speed"] = max(0.5, min(float(speed), 2.0))
     last: Exception | None = None
-    for attempt in range(3):  # ретрай при серверных сбоях NeuronAI («try again later» / 5xx)
+    for attempt in range(2):  # ретрай при серверных сбоях NeuronAI («try again later» / 5xx)
         try:
-            async with httpx.AsyncClient(timeout=180) as client:
+            # жёсткий тайм-аут: один застрявший вызов не должен подвешивать всю сборку видео
+            async with httpx.AsyncClient(timeout=httpx.Timeout(75.0, connect=15.0)) as client:
                 r = await client.post(f"{_base()}/tts/synthesize", headers=_headers(), json=body)
         except httpx.HTTPError as e:
             last = NeuronAIError(f"NeuronAI недоступен: {e}")
-            await asyncio.sleep(1.2 * (attempt + 1))
+            await asyncio.sleep(1.0 * (attempt + 1))
             continue
         if r.status_code == 200:
             return r.content
-        if r.status_code >= 500 and attempt < 2:
-            await asyncio.sleep(1.2 * (attempt + 1))
+        if r.status_code >= 500 and attempt < 1:
+            await asyncio.sleep(1.0 * (attempt + 1))
             continue
         raise NeuronAIError(_err_text(r, "Не удалось озвучить текст"))
     raise last or NeuronAIError("Не удалось озвучить текст.")
