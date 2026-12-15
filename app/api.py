@@ -198,23 +198,19 @@ async def _run_presentation(uid, target_id, topic, lang, slides, author_name, gr
                 pass
 
 
-async def _run_videopres(uid, target_id, pdf_bytes, lang, clip_bytes, charged: int = 0):
+async def _run_videopres(uid, target_id, pdf_bytes, lang, clip_path=None, charged: int = 0):
     """Фоновая сборка видео-презентации из приложения: загруженный PDF → слайды → озвучка
     клоном → FFmpeg → видео в чат с ботом. Тяжёлый FFmpeg внутри videopres идёт через очередь=1.
+    clip_path — путь к уже сохранённому на диск клипу «камера в углу» (или None).
     charged — списанная сумма (возвращаем студенту, если сборка не удалась)."""
+    import contextlib
     import os
-    import tempfile
 
     from aiogram.types import BufferedInputFile
 
     from . import videopres
 
-    clip_path = None
     try:
-        if clip_bytes:
-            fd, clip_path = tempfile.mkstemp(suffix=".mp4")
-            with os.fdopen(fd, "wb") as f:
-                f.write(clip_bytes)
         # Статус + позиция в очереди (сколько видео уже собирается прямо сейчас)
         ahead = videopres.jobs_in_progress
         if bot_ref.bot is not None:
@@ -265,10 +261,8 @@ async def _run_videopres(uid, target_id, pdf_bytes, lang, clip_bytes, charged: i
                 pass
     finally:
         if clip_path:
-            try:
+            with contextlib.suppress(Exception):
                 os.remove(clip_path)
-            except Exception:
-                pass
 
 
 async def _run_song(uid, target_id, topic, style, lang, charged):
@@ -1029,16 +1023,44 @@ def create_app() -> FastAPI:
         if pdf_bytes[:5] != b"%PDF-":
             raise svc.ServiceError("Нужен файл PDF. Экспортируйте презентацию в PDF и загрузите.")
         lang = lang if lang in ("ru", "uz", "en") else "ru"
-        clip_bytes = None
+        # Клип «камера в углу» НЕ читаем целиком в память (iPhone .mov крупный, на 2 ГБ VPS
+        # это уводит процесс в своп и подвешивает бота) — сразу потоком на диск, фоновой
+        # сборке отдаём путь. Угловая камера — короткий ролик, 25 МБ с запасом.
+        clip_path = None
         if clip is not None:
-            clip_bytes = await clip.read()
-            if len(clip_bytes) > 60 * 1024 * 1024:
-                raise svc.ServiceError("Клип слишком большой (до 60 МБ).")
+            import contextlib
+            import os
+            import shutil
+            import tempfile
+            if (clip.size or 0) > 25 * 1024 * 1024:
+                raise svc.ServiceError(
+                    "Клип слишком большой — запишите короткий ролик (до ~20 сек, до 25 МБ).")
+            fd, clip_path = tempfile.mkstemp(suffix=".mp4")
+            try:
+                with os.fdopen(fd, "wb") as out:
+                    await asyncio.to_thread(shutil.copyfileobj, clip.file, out, 1024 * 1024)
+            except Exception:
+                with contextlib.suppress(Exception):
+                    os.unlink(clip_path)
+                raise
+            if os.path.getsize(clip_path) > 25 * 1024 * 1024:  # size был не задан — проверяем факт
+                with contextlib.suppress(Exception):
+                    os.unlink(clip_path)
+                raise svc.ServiceError(
+                    "Клип слишком большой — запишите короткий ролик (до ~20 сек, до 25 МБ).")
         # Платно, как презентация: со студента спишется цена, учитель/админ/Pro — бесплатно.
         # Списываем заранее (сразу вернём 402, если не хватает), при ошибке сборки — вернём.
-        charged = await svc.charge_feature(db, user, "videopres")
+        try:
+            charged = await svc.charge_feature(db, user, "videopres")
+        except Exception:
+            if clip_path:  # не хватило баланса — убираем временный клип
+                import contextlib as _ctx
+                import os as _os
+                with _ctx.suppress(Exception):
+                    _os.unlink(clip_path)
+            raise
         asyncio.create_task(_run_videopres(
-            user.id, request.state.real_user_id, pdf_bytes, lang, clip_bytes, charged))
+            user.id, request.state.real_user_id, pdf_bytes, lang, clip_path, charged))
         return {"ok": True, "queued": True}
 
     @app.post("/api/ai/song")
