@@ -262,9 +262,10 @@ async def _normalize_corner(src: str, td: str, camh: int, *, max_sec: float = 25
     по длине). Иначе наложение зацикливало бы большой клип в полном разрешении на всю
     презентацию — это минуты CPU и риск OOM на маленьком VPS."""
     out = os.path.join(td, "cam_norm.mp4")
+    # crf 18 (почти без потерь) + lanczos — чтобы лектор в углу был чётким, а не «мыльным».
     await _run(["ffmpeg", "-y", "-t", f"{max_sec}", "-i", src, "-an",
-                "-vf", f"scale=-2:{camh}:force_original_aspect_ratio=decrease,fps=30,setsar=1",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "30", "-pix_fmt", "yuv420p",
+                "-vf", f"scale=-2:{camh}:force_original_aspect_ratio=decrease:flags=lanczos,fps=30,setsar=1",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
                 "-movflags", "+faststart", out], timeout=180.0)
     return out
 
@@ -359,13 +360,14 @@ async def build_from_images(slide_images: list[bytes], narrations: list[str], vo
                    "-f", "concat", "-safe", "0", "-i", os.path.join(td, "imgs.txt"),
                    "-i", voice]
             if corner_clip_path:
-                camh = int(H * 0.30) // 2 * 2
+                camh = int(H * 0.34) // 2 * 2  # уголок покрупнее → лектор виден чётче
                 # ужимаем клип камеры заранее (до уголка) — тогда наложение дешёвое и не висит
                 cam_src = await _normalize_corner(corner_clip_path, td, camh)
                 cmd += ["-stream_loop", "-1", "-i", cam_src]
                 # с камерой нужен нормальный fps (плавное видео в углу); fps на фоне ОБЯЗАТЕЛЕН:
                 # слайды дают 1 кадр на слайд, а overlay синхронит выдачу по кадрам фона.
-                fps, tune = 24, []
+                # Качественнее кодируем (лектор не должен быть «мыльным»): preset veryfast + crf 20.
+                fps, preset, vq = 25, "veryfast", ["-crf", "20"]
                 fc = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=decrease,"
                       f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}[bg];"
                       f"[2:v]setsar=1[cam];"
@@ -374,15 +376,16 @@ async def build_from_images(slide_images: list[bytes], narrations: list[str], vo
             else:
                 # Слайд-шоу из статичных картинок: 30 fps не нужен. Низкий fps + tune stillimage
                 # кратно ускоряют кодирование на слабом VPS (меньше кадров) — главная защита от «зависания».
-                fps, tune = 10, ["-tune", "stillimage"]
+                fps, preset, vq = 10, "ultrafast", ["-tune", "stillimage"]
                 fc = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=decrease,"
                       f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1[v]")
                 maps = ["-map", "[v]", "-map", "1:a"]
             cmd += ["-filter_complex", fc, *maps,
-                    "-c:v", "libx264", "-preset", "ultrafast", *tune, "-threads", "0",
+                    "-c:v", "libx264", "-preset", preset, *vq, "-threads", "0",
                     "-pix_fmt", "yuv420p", "-r", str(fps),
                     "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", out]
-            await _run(cmd)
+            # до 25 слайдов + камера → видео длинное, даём больше времени на кодирование
+            await _run(cmd, timeout=600.0)
 
         with open(out, "rb") as f:
             data = f.read()
