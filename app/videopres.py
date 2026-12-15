@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import re
 import tempfile
@@ -23,6 +24,20 @@ from .slides_pdf import render_slides
 
 # Очередь = 1: одновременно идёт только ОДНА FFmpeg-склейка (защита 1 ГБ VPS от перегруза/OOM).
 _render_lock = asyncio.Semaphore(1)
+
+# Сколько видео сейчас в работе (для сообщения «ты N-й в очереди»).
+jobs_in_progress = 0
+
+
+@contextlib.asynccontextmanager
+async def job_slot():
+    """Отмечает, что одно видео в работе (для подсчёта очереди). Position берут ДО входа."""
+    global jobs_in_progress
+    jobs_in_progress += 1
+    try:
+        yield
+    finally:
+        jobs_in_progress -= 1
 # Озвучку слайдов делаем параллельно, но не больше 3 запросов к NeuronAI разом (скорость без перегруза).
 _tts_lock = asyncio.Semaphore(3)
 

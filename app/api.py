@@ -207,13 +207,30 @@ async def _run_videopres(uid, target_id, pdf_bytes, lang, clip_bytes, charged: i
 
     from aiogram.types import BufferedInputFile
 
+    from . import videopres
+
     clip_path = None
     try:
         if clip_bytes:
             fd, clip_path = tempfile.mkstemp(suffix=".mp4")
             with os.fdopen(fd, "wb") as f:
                 f.write(clip_bytes)
-        async with dbmod.SessionLocal() as db:
+        # Статус + позиция в очереди (сколько видео уже собирается прямо сейчас)
+        ahead = videopres.jobs_in_progress
+        if bot_ref.bot is not None:
+            msg = {"ru": "⏳ Собираю видео-презентацию — пришлю в этот чат через пару минут.",
+                   "uz": "⏳ Video-taqdimotni tayyorlayapman — bir necha daqiqada shu chatga yuboraman.",
+                   "en": "⏳ Building your video — I'll send it to this chat in a couple of minutes."}.get(
+                       lang, "⏳ Собираю видео-презентацию…")
+            if ahead > 0:
+                msg += {"ru": f"\n📊 В очереди перед вами: {ahead}.",
+                        "uz": f"\n📊 Navbatda oldingizda: {ahead}.",
+                        "en": f"\n📊 Ahead of you in queue: {ahead}."}.get(lang, f"\n📊 В очереди: {ahead}.")
+            try:
+                await bot_ref.bot.send_message(target_id, msg, parse_mode=None)
+            except Exception:
+                pass
+        async with dbmod.SessionLocal() as db, videopres.job_slot():
             user = await svc.get_or_create_user(db, uid)
             name, blob = await svc.make_video_from_pdf(
                 db, user, pdf_bytes, lang=lang, corner_clip_path=clip_path)

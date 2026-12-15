@@ -1029,13 +1029,20 @@ async def vp_clip(message: Message, state: FSMContext):
 
 async def _vp_generate(message: Message, state: FSMContext, clip_path):
     import os
+    from . import videopres
     data = await state.get_data()
     ui = data.get("ui_lang", "ru")
     topic = data.get("topic", "")
     await state.clear()
-    wait = await _say(message, _vp("wait", ui))
+    ahead = videopres.jobs_in_progress  # сколько видео уже собирается прямо сейчас
+    wait_msg = _vp("wait", ui)
+    if ahead > 0:
+        wait_msg += {"ru": f"\n📊 В очереди перед вами: {ahead}.",
+                     "uz": f"\n📊 Navbatda oldingizda: {ahead}.",
+                     "en": f"\n📊 Ahead of you in queue: {ahead}."}.get(ui, f"\n📊 В очереди: {ahead}.")
+    wait = await _say(message, wait_msg)
     try:
-        async with dbmod.SessionLocal() as db:
+        async with dbmod.SessionLocal() as db, videopres.job_slot():
             user = await svc.get_or_create_user(db, message.from_user.id, message.from_user.username)
             # Платно для всех, кроме учителя (как презентация). 402 — если не хватает средств.
             charged = await svc.charge_feature(db, user, "videopres")
