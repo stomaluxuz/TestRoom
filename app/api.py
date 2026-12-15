@@ -257,6 +257,8 @@ async def _run_videopres(uid, target_id, pdf_bytes, lang, clip_bytes, charged: i
             if charged:
                 base += {"ru": " Средства возвращены.", "uz": " Mablag' qaytarildi.",
                          "en": " You were refunded."}.get(lang, " Средства возвращены.")
+            if not isinstance(e, svc.ServiceError):  # короткая причина — для диагностики
+                base += f"\n⚙️ {type(e).__name__}: {str(e)[:160]}"
             try:
                 await bot_ref.bot.send_message(target_id, "❌ " + base, parse_mode=None)
             except Exception:

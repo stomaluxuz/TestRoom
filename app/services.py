@@ -356,7 +356,7 @@ async def make_video_from_pdf(db: AsyncSession, user: User, pdf_bytes: bytes, *,
     lang = lang or user.voice_lang or "ru"
     imgs, texts = await _aio.to_thread(
         videopres.pdf_to_slides, pdf_bytes,
-        max_slides=settings.videopres_max_slides, height=settings.videopres_height)
+        max_slides=settings.videopres_max_slides, height=settings.videopres_height, lang=lang)
     if not any((t or "").strip() for t in texts):
         raise ServiceError(
             "В презентации не нашли текста для озвучки. Загрузите PDF с текстом на слайдах "

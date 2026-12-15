@@ -74,7 +74,8 @@ def _clean_narration(raw: str) -> str:
     for ln in re.split(r"[\r\n]+", raw or ""):
         s = " ".join(ln.split()).strip()
         s = re.sub(r"\bTestRoom\b", "", s, flags=re.I).strip()  # логотип/футер — не читаем
-        s = re.sub(r"^\d{1,3}\s*[.)]\s*", "", s).strip()  # номер карточки/списка в начале («1.», «4)»)
+        # номер карточки/списка в начале («1.», «4)»), включая мис-OCR цифры в букву («L.», «З.»)
+        s = re.sub(r"^(?:\d{1,3}|[A-Za-zА-Яа-яЁё])\s*[.)]\s+", "", s).strip()
         if len(s) < 3:
             continue  # обрывки, одиночные буквы/цифры
         if re.fullmatch(r"[\d.\-–—/№:()%\s]+", s):
@@ -156,7 +157,13 @@ async def _probe_duration(path: str) -> float:
         return 0.0
 
 
-def _ocr_page(page, langs: str = "rus+uzb+eng") -> str:
+def _ocr_langs(lang: str) -> str:
+    """Какие языки распознавать: берём по языку озвучки, +eng для латиницы. Меньше языков —
+    быстрее OCR (важно на слабом сервере и для презентаций на 25 листов)."""
+    return {"ru": "rus+eng", "uz": "uzb+eng", "en": "eng"}.get(lang, "rus+eng")
+
+
+def _ocr_page(page, langs: str = "rus+eng") -> str:
     """Распознать текст страницы (если нет текстового слоя — слайды-картинки). tesseract на сервере."""
     try:
         import io
@@ -167,10 +174,12 @@ def _ocr_page(page, langs: str = "rus+uzb+eng") -> str:
         from PIL import Image
         if not ocrmod.tesseract_available():
             return ""
-        pix = page.get_pixmap(dpi=150, alpha=False)  # повыше для качества OCR
+        # Наши слайды ~1280×720 — dpi 110 близок к родному разрешению (dpi 150 только зря
+        # апскейлил и замедлял). Меньше пикселей + меньше языков → OCR в разы быстрее.
+        pix = page.get_pixmap(dpi=110, alpha=False)
         im = Image.open(io.BytesIO(pix.tobytes("png")))
-        # timeout: застрявший tesseract не должен держать поток (и всю сборку) бесконечно
-        txt = pytesseract.image_to_string(im, lang=langs, timeout=30) or ""
+        # большой timeout: на слабом сервере OCR небыстрый, но резать его нельзя (иначе пусто → «нет текста»)
+        txt = pytesseract.image_to_string(im, lang=langs, timeout=90) or ""
         # ВАЖНО: сохраняем разбивку по строкам (чистим пробелы внутри строки, но НЕ склеиваем
         # строки в одну) — иначе _clean_narration не сможет отсеять подписи/номера и расставить паузы.
         lines = [" ".join(ln.split()) for ln in txt.splitlines()]
@@ -211,7 +220,7 @@ def _title_only(raw: str) -> str:
     for ln in re.split(r"[\r\n]+", raw or ""):
         s = " ".join(ln.split()).strip()
         s = re.sub(r"\bTestRoom\b", "", s, flags=re.I).strip()
-        s = re.sub(r"^\d{1,3}\s*[.)]\s*", "", s).strip()
+        s = re.sub(r"^(?:\d{1,3}|[A-Za-zА-Яа-яЁё])\s*[.)]\s+", "", s).strip()
         if len(s) < 3 or re.fullmatch(r"[\d.\-–—/№:()%\s]+", s):
             continue
         low = s.lower()
@@ -223,10 +232,12 @@ def _title_only(raw: str) -> str:
     return " ".join(lines).strip()  # заголовок — одной фразой
 
 
-def pdf_to_slides(pdf_bytes: bytes, *, max_slides: int, height: int) -> tuple[list[bytes], list[str]]:
+def pdf_to_slides(pdf_bytes: bytes, *, max_slides: int, height: int,
+                  lang: str = "ru") -> tuple[list[bytes], list[str]]:
     """PDF → (картинки страниц PNG, текст каждой страницы). Если у страницы нет текстового слоя
     (слайды-картинки) — распознаём OCR, иначе озвучивать было бы нечего. Тяжёлое — звать в потоке."""
     import pymupdf
+    ol = _ocr_langs(lang)  # языки OCR по языку озвучки — быстрее, чем всё сразу
 
     imgs: list[bytes] = []
     texts: list[str] = []
@@ -243,12 +254,12 @@ def pdf_to_slides(pdf_bytes: bytes, *, max_slides: int, height: int) -> tuple[li
                 if len(raw0) >= 3:  # есть текстовый слой: берём крупный шрифт, иначе чистим как титул
                     topic = _page_topic(page) or _title_only(raw0)
                 else:  # слайд-картинка → OCR и оставляем только заголовок
-                    topic = _title_only(_ocr_page(page))
+                    topic = _title_only(_ocr_page(page, ol))
                 texts.append(topic)
                 continue
             text = (page.get_text("text") or "").strip()
             if len(text) < 3:  # нет текстового слоя → OCR картинки страницы
-                text = _ocr_page(page) or text
+                text = _ocr_page(page, ol) or text
             texts.append(_clean_narration(text))  # чистим: без номеров/подписей к фото, с паузами
     finally:
         doc.close()
@@ -314,8 +325,8 @@ async def build_from_images(slide_images: list[bytes], narrations: list[str], vo
                 try:
                     audio = await neuronai.synthesize(spoken[:900], voice_id, language=lang,
                                                       speed=speed, quality="high")
-                except neuronai.NeuronAIError:
-                    await _silence(ap)  # сбой озвучки слайда → тишина, видео не рушим
+                except Exception:  # ЛЮБОЙ сбой слайда → тишина, всё видео не рушим
+                    await _silence(ap)
                     return
             with open(ap, "wb") as f:
                 f.write(audio)
