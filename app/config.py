@@ -75,7 +75,9 @@ class Settings:
     # Видео-презентация ВРЕМЕННО СКРЫТА (дорабатываем). Вернуть — "0"→"1" ниже или env VIDEOPRES_ENABLED=1.
     videopres_enabled: bool = field(default_factory=lambda: os.getenv("VIDEOPRES_ENABLED", "0") not in ("0", "false", "False", ""))
 
-    # Фича «ИИ-репетитор»: озвучка реплик (ElevenLabs). Пока доступ только у админа.
+    # Фича «ИИ-репетитор». Модель диалога — дешёвая (персонаж держится на системном промпте).
+    ai_tutor_model: str = field(default_factory=lambda: os.getenv("AI_TUTOR_MODEL", "claude-haiku-5-5"))
+    # Озвучка реплик (ElevenLabs). Пока доступ только у админа.
     # Отдельный движок от NeuronAI. Пусто (ключ ИЛИ голос) — фича выключена (кнопка скрыта).
     # КОНКРЕТНЫЙ голос выбираем позже — вписать его id в ELEVENLABS_VOICE_ID, код не трогать.
     elevenlabs_api_key: str = field(default_factory=lambda: os.getenv("ELEVENLABS_API_KEY", ""))

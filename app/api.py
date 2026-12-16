@@ -555,6 +555,11 @@ class TtsIn(BaseModel):
     text: str
 
 
+class TutorChatIn(BaseModel):
+    messages: list[dict] = Field(default_factory=list)
+    lang: str = "ru"
+
+
 class SupportIn(BaseModel):
     text: str
 
@@ -1071,6 +1076,17 @@ def create_app() -> FastAPI:
         asyncio.create_task(_run_videopres(
             user.id, request.state.real_user_id, pdf_bytes, lang, clip_path, charged))
         return {"ok": True, "queued": True}
+
+    # ------------------------------------------------ ИИ-репетитор: диалог (персонаж)
+    @app.post("/api/tutor/chat")
+    async def tutor_chat_ep(body: TutorChatIn, request: Request, user: User = Depends(current_user)):
+        """Ответ ИИ-репетитора в диалоге. ПОКА доступ только у админа (фича в разработке)."""
+        if request.state.real_user_id not in settings.admin_ids:
+            raise svc.ServiceError("ИИ-репетитор пока в разработке.", 403)
+        from . import ai
+        lang = body.lang if body.lang in ("ru", "uz", "en") else "ru"
+        text = await ai.tutor_answer(body.messages, lang)  # ошибки → ServiceError (общий обработчик)
+        return {"text": text}
 
     # ------------------------------------------------ ИИ-репетитор: озвучка (ElevenLabs)
     @app.post("/api/tts")
