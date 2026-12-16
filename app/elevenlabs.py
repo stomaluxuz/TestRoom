@@ -1,0 +1,99 @@
+"""Клиент ElevenLabs: озвучка (TTS) для фичи «ИИ-репетитор».
+
+Отдельный движок от NeuronAI (тот — для клона голоса студента в видео-презентациях).
+Здесь — выразительный голос преподавателя-персонажа: короткие реплики читаются голосом
+из настроек. Голос (voice_id) и модель задаются в .env — КОНКРЕТНЫЙ голос выбираем позже,
+код от выбора не зависит. Пока доступ к фиче только у админа.
+
+Ключ и база — в настройках (ELEVENLABS_API_KEY). Авторизация — заголовок xi-api-key.
+Док: https://elevenlabs.io/docs/api-reference/text-to-speech
+"""
+from __future__ import annotations
+
+import asyncio
+
+import httpx
+
+from .config import settings
+
+
+class ElevenLabsError(Exception):
+    """Ошибка вызова ElevenLabs. message — что показать пользователю."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
+
+
+def is_enabled() -> bool:
+    """Движок включён, только если задан и ключ, и голос по умолчанию.
+
+    Пока голос не выбран (ELEVENLABS_VOICE_ID пуст) — фича тихо выключена, кнопка скрыта."""
+    return bool(settings.elevenlabs_api_key and settings.elevenlabs_voice_id)
+
+
+def _headers() -> dict:
+    return {"xi-api-key": settings.elevenlabs_api_key, "Content-Type": "application/json"}
+
+
+def _base() -> str:
+    return settings.elevenlabs_base.rstrip("/")
+
+
+def _voice_settings() -> dict:
+    """Настройки экспрессии. Ниже stability + выше style = живее и язвительнее."""
+    return {
+        "stability": settings.elevenlabs_stability,
+        "similarity_boost": settings.elevenlabs_similarity,
+        "style": settings.elevenlabs_style,
+        "use_speaker_boost": True,
+    }
+
+
+async def synthesize(text: str, voice_id: str | None = None, *,
+                     model_id: str | None = None, fmt: str = "mp3_44100_128") -> bytes:
+    """Озвучивает text. voice_id/model_id не заданы — берём из настроек. Возвращает mp3-байты."""
+    if not settings.elevenlabs_api_key:
+        raise ElevenLabsError("Озвучка (ElevenLabs) не подключена.")
+    vid = voice_id or settings.elevenlabs_voice_id
+    if not vid:
+        raise ElevenLabsError("Голос ещё не выбран (ELEVENLABS_VOICE_ID).")
+    body = {
+        "text": text,
+        "model_id": model_id or settings.elevenlabs_model,
+        "voice_settings": _voice_settings(),
+    }
+    url = f"{_base()}/text-to-speech/{vid}"
+    params = {"output_format": fmt}
+    last: Exception | None = None
+    for attempt in range(2):  # ретрай при серверных сбоях (5xx)
+        try:
+            # жёсткий тайм-аут: одна застрявшая озвучка не должна подвешивать цикл
+            async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=15.0)) as client:
+                r = await client.post(url, headers=_headers(), params=params, json=body)
+        except httpx.HTTPError as e:
+            last = ElevenLabsError(f"ElevenLabs недоступен: {e}")
+            await asyncio.sleep(1.0 * (attempt + 1))
+            continue
+        if r.status_code == 200:
+            return r.content
+        if r.status_code >= 500 and attempt < 1:
+            await asyncio.sleep(1.0 * (attempt + 1))
+            continue
+        raise ElevenLabsError(_err_text(r, "Не удалось озвучить текст"))
+    raise last or ElevenLabsError("Не удалось озвучить текст.")
+
+
+def _err_text(r: httpx.Response, fallback: str) -> str:
+    try:
+        j = r.json()
+        det = j.get("detail")
+        if isinstance(det, dict):
+            msg = det.get("message") or det.get("status")
+        else:
+            msg = det or j.get("message")
+        if msg:
+            return f"{fallback}: {msg}"
+    except Exception:
+        pass
+    return f"{fallback} (код {r.status_code})."

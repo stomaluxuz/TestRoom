@@ -551,6 +551,10 @@ class SongIn(BaseModel):
     lang: str = "ru"
 
 
+class TtsIn(BaseModel):
+    text: str
+
+
 class SupportIn(BaseModel):
     text: str
 
@@ -1067,6 +1071,29 @@ def create_app() -> FastAPI:
         asyncio.create_task(_run_videopres(
             user.id, request.state.real_user_id, pdf_bytes, lang, clip_path, charged))
         return {"ok": True, "queued": True}
+
+    # ------------------------------------------------ ИИ-репетитор: озвучка (ElevenLabs)
+    @app.post("/api/tts")
+    async def tts_ep(body: TtsIn, request: Request, user: User = Depends(current_user)):
+        """Озвучить короткую реплику ИИ-репетитора. Голос — из настроек (ELEVENLABS_VOICE_ID).
+        Возвращает mp3. Текст ограничен по длине — защита от дорогого запроса.
+        ПОКА доступ только у админа (фича в разработке)."""
+        if request.state.real_user_id not in settings.admin_ids:
+            raise svc.ServiceError("ИИ-репетитор пока в разработке.", 403)
+        from . import elevenlabs as el
+        if not el.is_enabled():
+            raise svc.ServiceError("Голос ИИ-репетитора пока не настроен.", 503)
+        text = (body.text or "").strip()
+        if not text:
+            raise svc.ServiceError("Пустой текст.")
+        if len(text) > settings.elevenlabs_max_chars:
+            text = text[: settings.elevenlabs_max_chars]
+        try:
+            audio = await el.synthesize(text)
+        except el.ElevenLabsError as e:
+            raise svc.ServiceError(e.message, 502)
+        return Response(content=audio, media_type="audio/mpeg",
+                        headers={"Cache-Control": "no-store"})
 
     @app.post("/api/ai/song")
     async def ai_song(body: SongIn, request: Request, user: User = Depends(current_user),

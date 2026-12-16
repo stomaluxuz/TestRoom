@@ -75,6 +75,22 @@ class Settings:
     # Видео-презентация ВРЕМЕННО СКРЫТА (дорабатываем). Вернуть — "0"→"1" ниже или env VIDEOPRES_ENABLED=1.
     videopres_enabled: bool = field(default_factory=lambda: os.getenv("VIDEOPRES_ENABLED", "0") not in ("0", "false", "False", ""))
 
+    # Фича «ИИ-репетитор»: озвучка реплик (ElevenLabs). Пока доступ только у админа.
+    # Отдельный движок от NeuronAI. Пусто (ключ ИЛИ голос) — фича выключена (кнопка скрыта).
+    # КОНКРЕТНЫЙ голос выбираем позже — вписать его id в ELEVENLABS_VOICE_ID, код не трогать.
+    elevenlabs_api_key: str = field(default_factory=lambda: os.getenv("ELEVENLABS_API_KEY", ""))
+    elevenlabs_base: str = field(default_factory=lambda: os.getenv("ELEVENLABS_BASE", "https://api.elevenlabs.io/v1"))
+    # Модель: eleven_multilingual_v2 — стабильная; eleven_v3 — выразительнее (теги эмоций), дороже.
+    elevenlabs_model: str = field(default_factory=lambda: os.getenv("ELEVENLABS_MODEL", "eleven_multilingual_v2"))
+    # Голос. Пока ПУСТО: выберем позже. Любой id из библиотеки/аккаунта ElevenLabs.
+    elevenlabs_voice_id: str = field(default_factory=lambda: os.getenv("ELEVENLABS_VOICE_ID", "").strip())
+    # Экспрессия (0..1). Ниже stability + выше style = живее и язвительнее (подобрано на тестах).
+    elevenlabs_stability: float = field(default_factory=lambda: float(os.getenv("ELEVENLABS_STABILITY", "0.4")))
+    elevenlabs_similarity: float = field(default_factory=lambda: float(os.getenv("ELEVENLABS_SIMILARITY", "0.8")))
+    elevenlabs_style: float = field(default_factory=lambda: float(os.getenv("ELEVENLABS_STYLE", "0.6")))
+    # Лимит длины одной реплики (символы) — защита от случайного дорогого запроса.
+    elevenlabs_max_chars: int = field(default_factory=lambda: int(os.getenv("ELEVENLABS_MAX_CHARS", "600")))
+
     # Генерация песен (по умолчанию fal.ai — оплата по факту, без месячного минимума).
     # Пусто — услуга «Песня» выключена (кнопка скрыта, списаний нет).
     song_api_key: str = field(default_factory=lambda: os.getenv("SONG_API_KEY", "") or os.getenv("FAL_KEY", ""))
