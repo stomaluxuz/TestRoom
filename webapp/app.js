@@ -534,6 +534,7 @@ async function api(path, opts = {}) {
 function render(html) {
   document.body.classList.remove("testing");
   document.body.classList.remove("home");  // ссылка на создателя — только на главном (её добавляют home-экраны)
+  if (_zavAudio) { try { _zavAudio.pause(); } catch (e) {} _zavAudio = null; }  // уходим с экрана «Зав.» — глушим озвучку
   hideTabs();  // нижнее меню — только на корневых экранах (их функции сами его показывают)
   $app.innerHTML = html; window.scrollTo(0, 0); bindLang();
 }
@@ -1881,6 +1882,7 @@ async function teacherHome() {
       ${ME.song_enabled ? gcard("song", "music", songT().title.replace("🎵 ", ""), "", "pink") : ""}
       ${gcard("libupload", "library", libT().upload, "", "emerald")}
       ${gcard("history", "clock", t("history"), "", "amber")}
+      ${ME.is_admin ? gcard("zav", "clipboard", "Зав. отделение", "админ", "teal") : ""}
       ${ME.is_admin && !ME.acting_as ? gcard("admin", "settings", t("admin_panel"), "", "red") : ""}
     </div>
     ${ME.acting_as ? "" : `<button class="link" id="student">🎓 ${t("take_by_code")}</button>`}
@@ -1903,6 +1905,7 @@ async function teacherHome() {
   on("#videopres", "click", () => go(videoPresScreen));
   on("#song", "click", () => go(songScreen));
   on("#aichat", "click", () => go(aiChatScreen));
+  on("#zav", "click", () => go(zavScreen));
   on("#libupload", "click", () => go(libraryUploadScreen));
   on("#student", "click", () => go(studentHome));
   on("#admin", "click", () => go(adminScreen));
@@ -2454,11 +2457,9 @@ async function adminScreen(params = {}) {
       <button class="${tab === "lib" ? "on" : ""}" id="t5">📚 Библиотека</button>
       <button class="${tab === "courses" ? "on" : ""}" id="t6">🎓 Курсы</button>
       <button class="${tab === "cast" ? "on" : ""}" id="t4">📢 Рассылка</button>
-      <button class="${tab === "log" ? "on" : ""}" id="t2">Журнал</button>
-      <button id="t7">🩺 Репетитор</button></div>
+      <button class="${tab === "log" ? "on" : ""}" id="t2">Журнал</button></div>
     <div id="body"></div>
   `);
-  on("#t7", "click", () => go(tutorTestScreen));
   on("#t1", "click", () => go(adminScreen, { tab: "teachers" }, true));
   on("#t2", "click", () => go(adminScreen, { tab: "log" }, true));
   on("#t3", "click", () => go(adminScreen, { tab: "pay" }, true));
@@ -3274,77 +3275,294 @@ function drawAiChat(loading) {
   if (ta) ta.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
 }
 
-/* ================================================= ИИ-репетитор: тестовый экран (только админ) */
-let _tutor = [];
-let _tutorVoice = true;        // озвучивать ответы (если голос на сервере настроен)
-let _tutorVoiceOff = false;    // сервер сказал, что голос не настроен — больше не дёргаем TTS
-let _tutorAudio = null;        // текущее воспроизведение (чтобы прерывать предыдущее)
+/* ===================================== Зав. отделением (капибара): экран приёма, только админ */
+/* Живой портрет + разбор с озвучкой: кольцо-визуализатор, мимика портрета, текст-диалог → /api/tutor/chat → /api/tts. */
 
-function tutorTestScreen() {
-  if (!ME.is_admin) { render(`<h1>🩺 ИИ-репетитор</h1><div class="card muted">Доступно только администратору.</div>`); return; }
-  _tutor = [];
-  _tutorVoiceOff = false;
-  drawTutor(false);
+let _zav = [];                 // диалог [{role, content}]
+let _zavRingMode = "base";     // base | angry | approve — цвет кольца
+let _zavSpeaking = false;      // идёт озвучка (дыхание/губы-движение)
+let _zavAudio = null;          // текущий Audio
+let _zavVoiceOff = false;      // сервер сказал: голос не настроен
+let _zavBusy = false;          // ждём ответ модели — не шлём повторно
+let _zavCtx = null, _zavAnalyser = null, _zavFreq = null, _zavEnergy = 0;  // Web Audio → кольцо реагирует на голос
+
+const ZAV_EMO = {
+  idle:    { cls: "zav-bob",       ring: "base",    sub: "Говорите после сигнала…", pat: "Терпение: 42%" },
+  speak:   { cls: "zav-spk",       ring: "base",    sub: "Говорит…",                pat: "Терпение: 40%" },
+  angry:   { cls: "zav-shake ang", ring: "angry",   sub: "Повышает голос…",         pat: "Терпение: 8%"  },
+  sarc:    { cls: "zav-tilt",      ring: "base",    sub: "С ухмылкой…",             pat: "Терпение: 22%" },
+  approve: { cls: "zav-nod app",   ring: "approve", sub: "Одобрительно кивает",     pat: "Терпение: 68%" },
+};
+
+function ensureZavCss() {
+  if (document.getElementById("zav-css")) return;
+  const s = document.createElement("style");
+  s.id = "zav-css";
+  s.textContent = `
+  .zav-screen{position:fixed;inset:0;z-index:60;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    font-family:Manrope,system-ui,sans-serif;color:#eaf2fb;padding:14px 16px 28px;
+    background:radial-gradient(130% 90% at 50% 0%,#15314d,#0b1726 55%,#081019)}
+  .zav-screen *{box-sizing:border-box}
+  .zav-screen::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+    background-image:linear-gradient(rgba(120,165,205,.16) 1px,transparent 1px),linear-gradient(90deg,rgba(120,165,205,.16) 1px,transparent 1px);
+    background-size:34px 34px;-webkit-mask-image:radial-gradient(120% 75% at 50% 32%,#000,transparent 78%);
+    mask-image:radial-gradient(120% 75% at 50% 32%,#000,transparent 78%);opacity:.5}
+  .zav-in{position:relative;z-index:1;max-width:430px;margin:0 auto}
+  .zav-screen h1{font-size:19px;font-weight:700;text-align:center;margin:4px 0 16px;color:#eaf2fb}
+  .zav-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px}
+  .zav-topic{display:inline-flex;align-items:center;gap:7px;padding:8px 13px;font-size:12.5px;font-weight:600;
+    background:rgba(18,30,46,.72);border:1px solid rgba(120,165,205,.16);border-radius:999px;color:#cfe0f1}
+  .zav-topic b{color:#2bb6ff;font-weight:700}
+  .zav-pat{min-width:132px;padding:7px 10px 8px;border-radius:14px;background:rgba(60,18,20,.55);
+    border:1px solid rgba(255,77,77,.55);box-shadow:0 0 18px rgba(255,60,60,.18) inset}
+  .zav-pat svg{display:block;width:100%;height:26px}
+  .zav-pat .pl{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:3px;font-size:12px;font-weight:700;color:#ff8f8f}
+  .zav-stage{display:flex;justify-content:center;margin:14px 0 6px}
+  .zav-ring{position:relative;width:260px;height:260px}
+  .zav-ring canvas{position:absolute;inset:0;width:100%;height:100%}
+  .zav-avatar{position:absolute;inset:36px;border-radius:50%;overflow:hidden;border:2px solid rgba(180,210,235,.28);
+    box-shadow:0 0 30px rgba(20,120,170,.35),0 10px 30px rgba(0,0,0,.5);transition:box-shadow .3s}
+  .zav-avatar.ang{box-shadow:0 0 36px rgba(255,60,60,.5),0 10px 30px rgba(0,0,0,.5)}
+  .zav-avatar.app{box-shadow:0 0 34px rgba(54,208,126,.45),0 10px 30px rgba(0,0,0,.5)}
+  .zav-avatar img{width:100%;height:100%;object-fit:cover;display:block;transform-origin:50% 60%}
+  .zav-bob img{animation:zavBreathe 4s ease-in-out infinite}
+  .zav-spk img{animation:zavBreathe 4s ease-in-out infinite, zavTalk .32s ease-in-out infinite}
+  .zav-nod{animation:zavNod 1.15s ease-in-out infinite}
+  .zav-tilt{animation:zavTilt 3.2s ease-in-out infinite}
+  .zav-shake{animation:zavShake .12s linear infinite}
+  @keyframes zavBreathe{0%,100%{transform:scale(1)}50%{transform:scale(1.02)}}
+  @keyframes zavTalk{0%,100%{transform:translateY(0) scale(1.01)}50%{transform:translateY(-1px) scale(1.025)}}
+  @keyframes zavNod{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(3px) rotate(1.5deg)}}
+  @keyframes zavTilt{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(-6deg)}}
+  @keyframes zavShake{0%{transform:translateX(-2px) rotate(-1.5deg) scale(1.03)}50%{transform:translateX(2px) rotate(1.5deg) scale(1.03)}100%{transform:translateX(-2px) rotate(-1.5deg) scale(1.03)}}
+  .zav-id{display:flex;align-items:center;justify-content:center;gap:10px;margin:14px auto 0;width:max-content;
+    padding:8px 15px;background:rgba(18,30,46,.72);border:1px solid rgba(120,165,205,.16);border-radius:999px;font-size:13.5px;font-weight:700}
+  .zav-id .live{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:#36d07e}
+  .zav-id .live i{width:7px;height:7px;border-radius:50%;background:#36d07e;box-shadow:0 0 8px #36d07e;animation:zavBlink 1.6s infinite}
+  @keyframes zavBlink{0%,100%{opacity:1}50%{opacity:.35}}
+  .zav-bubble{margin:14px 2px 0;padding:16px 18px;border-radius:18px;background:rgba(18,30,46,.72);border:1px solid rgba(120,165,205,.16);box-shadow:0 8px 26px rgba(0,0,0,.35)}
+  .zav-bubble p{margin:0;font-size:17px;line-height:1.4;font-weight:600;color:#eaf2fb}
+  .zav-bubble .sub{display:block;margin-top:9px;font-size:13px;color:#8095ab;text-align:center}
+  .zav-controls{display:flex;align-items:center;justify-content:center;gap:34px;margin:20px 0 4px}
+  .zav-side{display:flex;flex-direction:column;align-items:center;gap:7px;background:none;border:0;color:#8095ab;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer}
+  .zav-side .ic{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:rgba(18,30,46,.72);border:1px solid rgba(120,165,205,.16);color:#cfe0f1}
+  .zav-side.flag .ic{color:#ff9a6a;border-color:rgba(255,120,70,.35)}
+  .zav-side .ic svg{width:24px;height:24px}
+  .zav-mic{position:relative;width:84px;height:84px;border-radius:50%;border:0;cursor:pointer;
+    background:radial-gradient(circle at 50% 35%,#46e4f6,#1797c4 70%);box-shadow:0 0 0 8px rgba(40,200,232,.12),0 0 36px rgba(40,200,232,.55);
+    display:grid;place-items:center;color:#042433}
+  .zav-mic::after{content:"";position:absolute;inset:-8px;border-radius:50%;border:2px solid rgba(60,210,236,.5);animation:zavPulse 2s ease-out infinite}
+  @keyframes zavPulse{0%{transform:scale(.9);opacity:.8}100%{transform:scale(1.35);opacity:0}}
+  .zav-mic svg{width:34px;height:34px}
+  .zav-hint{margin-top:16px;text-align:center}
+  .zav-hint button{background:none;border:0;color:#cfe0f1;font-family:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
+  .zav-hint span{display:block;margin-top:4px;color:#8095ab;font-size:12px}
+  .zav-compose{position:fixed;left:0;right:0;bottom:0;z-index:70;display:none;gap:8px;align-items:flex-end;
+    padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:rgba(9,17,26,.96);border-top:1px solid rgba(120,165,205,.22)}
+  .zav-compose.on{display:flex}
+  .zav-compose textarea{flex:1;resize:none;max-height:120px;padding:11px 13px;border-radius:14px;font-family:inherit;font-size:15px;
+    color:#eaf2fb;background:rgba(18,30,46,.9);border:1px solid rgba(120,165,205,.22);outline:none}
+  .zav-compose button{flex:0 0 auto;height:44px;min-width:44px;border:0;border-radius:14px;font-size:18px;cursor:pointer;color:#042433;
+    background:radial-gradient(circle at 50% 35%,#46e4f6,#1797c4 70%)}
+  .zav-compose button.x{background:rgba(120,165,205,.16);color:#cfe0f1;font-size:16px}
+  `;
+  document.head.appendChild(s);
 }
 
-async function playTutorTts(text) {
-  if (_tutorVoiceOff) return;
+function zavScreen() {
+  if (!(ME && ME.is_admin)) { render(`<h1>🩺 Зав. отделением</h1><div class="card muted">Доступно только администратору.</div>`); return; }
+  ensureZavCss();
+  _zav = []; _zavVoiceOff = false; _zavSpeaking = false; _zavRingMode = "base"; _zavEnergy = 0; _zavBusy = false;
+  if (_zavAudio) { try { _zavAudio.pause(); } catch (e) {} _zavAudio = null; }
+  render(`
+    <div class="zav-screen"><div class="zav-in">
+      <h1>Ординаторская</h1>
+      <div class="zav-top">
+        <div class="zav-topic"><b>〰</b> Разбор · приём ведёт зав.</div>
+        <div class="zav-pat">
+          <svg viewBox="0 0 120 26" preserveAspectRatio="none"><polyline id="zav-ecg" fill="none" stroke="#ff6b6b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points=""/></svg>
+          <div class="pl"><span id="zav-pval">Терпение: 42%</span> <span style="color:#ffb020">⚠</span></div>
+        </div>
+      </div>
+      <div class="zav-stage"><div class="zav-ring">
+        <canvas id="zav-ring" width="520" height="520"></canvas>
+        <div class="zav-avatar zav-bob" id="zav-av"><img src="/static/capybara.jpg" alt="Зав. отделением (капибара)"></div>
+      </div></div>
+      <div class="zav-id">Зав. отделением (капибара) <span class="live"><i></i>В ЭФИРЕ</span></div>
+      <div class="zav-bubble"><p id="zav-line">Ну-с, светило науки. Чем порадуете? Задавайте вопрос — разберём по косточкам.</p><span class="sub" id="zav-sub">Говорите после сигнала…</span></div>
+      <div class="zav-controls">
+        <button class="zav-side" id="zav-text"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" stroke-linecap="round"/></svg></span>Текст</button>
+        <button class="zav-mic" id="zav-mic" aria-label="Спросить"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M6 11a6 6 0 0 0 12 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 17v4M9 21h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button class="zav-side flag" id="zav-giveup"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 21V4M5 4h11l-2 4 2 4H5" stroke-linejoin="round" stroke-linecap="round"/></svg></span>Сдаться</button>
+      </div>
+      <div class="zav-hint"><button id="zav-hintbtn">Спросить подсказку</button><span>Текстовый разбор · голосовой приём скоро</span></div>
+    </div></div>
+    <div class="zav-compose" id="zav-compose">
+      <textarea id="zav-q" rows="1" placeholder="Напишите вопрос заведующему…"></textarea>
+      <button class="x" id="zav-cancel" aria-label="Отмена">✕</button>
+      <button id="zav-send" aria-label="Отправить">➤</button>
+    </div>
+  `);
+  zavLoops();
+  on("#zav-text", "click", () => zavCompose(true));
+  on("#zav-mic", "click", () => zavCompose(true));
+  on("#zav-cancel", "click", () => zavCompose(false));
+  on("#zav-send", "click", zavSubmit);
+  on("#zav-giveup", "click", () => { if (!_zavBusy) zavSend("Сдаюсь. Объясните правильный ответ сами, по порядку."); });
+  on("#zav-hintbtn", "click", () => { if (!_zavBusy) zavSend("Дайте подсказку, только не весь ответ сразу."); });
+  const q = document.getElementById("zav-q");
+  if (q) q.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); zavSubmit(); } });
+}
+
+function zavCompose(open) {
+  const c = document.getElementById("zav-compose"); if (!c) return;
+  c.classList.toggle("on", !!open);
+  if (open) { const q = document.getElementById("zav-q"); if (q) setTimeout(() => q.focus(), 30); }
+}
+
+function zavSubmit() {
+  const q = document.getElementById("zav-q");
+  const txt = (q && q.value || "").trim();
+  if (!txt || _zavBusy) return;
+  if (q) q.value = "";
+  zavCompose(false);
+  zavSend(txt);
+}
+
+function zavSetLine(t) { const el = document.getElementById("zav-line"); if (el) el.textContent = t; }
+function zavSetSub(t) { const el = document.getElementById("zav-sub"); if (el) el.textContent = t; }
+
+function zavSetEmotion(e) {
+  const p = ZAV_EMO[e] || ZAV_EMO.idle;
+  const av = document.getElementById("zav-av"); if (av) av.className = "zav-avatar " + p.cls;
+  _zavRingMode = p.ring;
+  _zavSpeaking = (e === "speak" || e === "angry");
+  zavSetSub(p.sub);
+  const pv = document.getElementById("zav-pval"); if (pv) pv.textContent = p.pat;
+}
+
+function zavIdle() {
+  _zavSpeaking = false; _zavRingMode = "base"; _zavEnergy = 0;
+  const av = document.getElementById("zav-av"); if (av) av.className = "zav-avatar zav-bob";
+  zavSetSub("Говорите после сигнала…");
+}
+
+// эмоция по тексту ответа (структурные теги модели — задача 2-й фазы)
+function zavEmoFor(txt) {
+  const ex = (txt.match(/!/g) || []).length;
+  if (/\?!/.test(txt) || ex >= 3) return "angry";
+  if (/бинго|верно|молодец|именно|правильно|соображаете|вот!/i.test(txt)) return "approve";
+  if (/гениально|аплодисмент|браво|надо же|великолепно|очевидно/i.test(txt)) return "sarc";
+  return "speak";
+}
+
+async function zavSend(text) {
+  if (_zavBusy) return;
+  _zavBusy = true;
+  _zav.push({ role: "user", content: text });
+  zavSetLine("…"); zavSetSub("Думает…"); _zavSpeaking = false; _zavRingMode = "base";
+  const av = document.getElementById("zav-av"); if (av) av.className = "zav-avatar zav-bob";
+  let answer = "";
+  try {
+    const r = await api("/api/tutor/chat", { json: { messages: _zav.map(m => ({ role: m.role, content: m.content })), lang: LANG } });
+    answer = (r && r.text) || "—";
+    _zav.push({ role: "assistant", content: answer });
+  } catch (e) {
+    _zavBusy = false;
+    zavSetLine("❌ " + e.message); zavSetSub("Ошибка"); zavIdle();
+    return;
+  }
+  zavSetLine(answer);
+  await zavPlay(answer, zavEmoFor(answer));
+  _zavBusy = false;
+}
+
+async function zavPlay(text, emo) {
+  zavSetEmotion(emo);
+  if (_zavVoiceOff) { zavSetSub("Текст готов · голос не настроен"); return; }
   const headers = { "Content-Type": "application/json" };
   if (tg && tg.initData) headers["X-Init-Data"] = tg.initData;
   else if (devUser) headers["X-Dev-User"] = devUser;
   let r;
-  try {
-    r = await fetch("/api/tts", { method: "POST", headers, body: JSON.stringify({ text }) });
-  } catch (e) { return; }  // сеть отвалилась — молча, текст уже показан
+  try { r = await fetch("/api/tts", { method: "POST", headers, body: JSON.stringify({ text }) }); }
+  catch (e) { zavIdle(); return; }
   if (!r.ok) {
-    if (r.status === 503) { _tutorVoiceOff = true; toast("Голос ещё не настроен на сервере — пока только текст."); }
+    if (r.status === 503) { _zavVoiceOff = true; zavSetSub("Текст готов · голос не настроен"); }
+    else zavIdle();
     return;
   }
   try {
     const blob = await r.blob();
     const url = URL.createObjectURL(blob);
-    if (_tutorAudio) { try { _tutorAudio.pause(); } catch (e) {} }
-    _tutorAudio = new Audio(url);
-    _tutorAudio.onended = () => URL.revokeObjectURL(url);
-    await _tutorAudio.play();
-  } catch (e) { /* автоплей заблокирован браузером — не критично */ }
+    if (_zavAudio) { try { _zavAudio.pause(); } catch (e) {} }
+    const a = new Audio(url); _zavAudio = a;
+    zavWireAnalyser(a);
+    a.onended = () => { try { URL.revokeObjectURL(url); } catch (e) {} if (_zavAudio === a) zavIdle(); };
+    await a.play();
+  } catch (e) { zavIdle(); }  // автоплей заблокирован — текст уже на экране
 }
 
-function drawTutor(loading) {
-  const rows = _tutor.map(m => m.role === "user"
-    ? `<div class="chatrow you"><div class="bubble you">${esc(m.content)}</div></div>`
-    : `<div class="chatrow ai"><div class="bubble ai">${esc(m.content).replace(/\n/g, "<br>")}</div>${m.voiced ? `<button class="link small tts-replay" data-i="${m.i}">🔊 Озвучить</button>` : ""}</div>`
-  ).join("");
-  render(`
-    <h1>🩺 ИИ-репетитор <span class="badge warn">тест · админ</span></h1>
-    <p class="muted small" style="margin:-4px 0 8px">Персонаж-наставник на дешёвой модели. ${_tutorVoiceOff ? "Голос на сервере пока не настроен — только текст." : "Ответы озвучиваются, если задан голос."}</p>
-    <label class="check" style="margin:0 0 10px"><input type="checkbox" id="vtoggle" ${_tutorVoice ? "checked" : ""}> Озвучивать ответы</label>
-    <div id="chatbox" class="chatbox">${rows || `<div class="muted small" style="padding:8px">Задай вопрос по теме — репетитор ответит в характере.</div>`}${loading ? `<div class="chatrow ai"><div class="bubble ai muted">… <span class="spin"></span></div></div>` : ""}</div>
-    <div class="chatinput"><textarea id="q" rows="2" placeholder="Вопрос репетитору…"></textarea><button class="btn" id="send" ${loading ? "disabled" : ""}>➤</button></div>
-  `);
-  const box = document.getElementById("chatbox"); if (box) box.scrollTop = box.scrollHeight;
-  on("#vtoggle", "change", e => { _tutorVoice = !!e.target.checked; });
-  onAll(".tts-replay", "click", el => { const m = _tutor.find(x => x.i === +el.dataset.i); if (m) playTutorTts(m.content); });
-  const send = async () => {
-    if (loading) return;
-    const ta = document.getElementById("q"); const txt = (ta && ta.value || "").trim();
-    if (!txt) return;
-    _tutor.push({ role: "user", content: txt });
-    drawTutor(true);
-    let answer = "";
-    try {
-      const r = await api("/api/tutor/chat", { json: { messages: _tutor.map(m => ({ role: m.role, content: m.content })), lang: LANG } });
-      answer = r.text || "—";
-      _tutor.push({ role: "assistant", content: answer, voiced: !_tutorVoiceOff, i: _tutor.length });
-    } catch (e) {
-      _tutor.push({ role: "assistant", content: "❌ " + e.message, voiced: false, i: _tutor.length });
+// Web Audio: кольцо пульсирует в такт реальному голосу (если браузер даёт)
+function zavWireAnalyser(a) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { _zavAnalyser = null; return; }
+    if (!_zavCtx) _zavCtx = new AC();
+    if (_zavCtx.state === "suspended") { try { _zavCtx.resume(); } catch (e) {} }
+    const src = _zavCtx.createMediaElementSource(a);
+    _zavAnalyser = _zavCtx.createAnalyser();
+    _zavAnalyser.fftSize = 128;
+    _zavFreq = new Uint8Array(_zavAnalyser.frequencyBinCount);
+    src.connect(_zavAnalyser);
+    _zavAnalyser.connect(_zavCtx.destination);
+  } catch (e) { _zavAnalyser = null; }
+}
+
+function zavLoops() {
+  const cv = document.getElementById("zav-ring");
+  if (!cv) return;
+  const cx = cv.getContext("2d");
+  const CN = 86, cc = 260, inner = 196;
+  const BLUE = [46, 214, 240], ORANGE = [255, 120, 52], RED = [255, 70, 70], GREEN = [54, 208, 126];
+  const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+  let tt = 0;
+  cx.shadowBlur = 8;
+  (function ring() {
+    const c = document.getElementById("zav-ring");
+    if (!c) return;                              // экран закрыт — цикл сам останавливается
+    let e;
+    if (_zavAnalyser && _zavAudio && !_zavAudio.paused) {
+      _zavAnalyser.getByteFrequencyData(_zavFreq);
+      let s = 0; for (let i = 0; i < _zavFreq.length; i++) s += _zavFreq[i];
+      _zavEnergy = (s / _zavFreq.length) / 255;
+      e = 0.8 + _zavEnergy * 1.8;
+    } else {
+      e = _zavRingMode === "angry" ? 1.5 : (_zavSpeaking ? 1.2 : 0.8);
     }
-    drawTutor(false);
-    if (_tutorVoice && answer && !answer.startsWith("❌")) playTutorTts(answer);
-  };
-  on("#send", "click", send);
-  const ta = document.getElementById("q");
-  if (ta) ta.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+    cx.clearRect(0, 0, c.width, c.height);
+    for (let i = 0; i < CN; i++) {
+      const a = (i / CN) * Math.PI * 2 - Math.PI / 2;
+      const k = (Math.cos(a) + 1) / 2;
+      const col = _zavRingMode === "angry" ? RED : _zavRingMode === "approve" ? GREEN : mix(BLUE, ORANGE, k);
+      const amp = 9 + (Math.abs(Math.sin(tt * 1.1 + i * .55)) * .65 + .35 * Math.abs(Math.sin(i * 2.3))) * 40 * e;
+      const rgb = col[0] + "," + col[1] + "," + col[2];
+      cx.strokeStyle = "rgba(" + rgb + ",1)"; cx.shadowColor = "rgba(" + rgb + ",.9)";
+      cx.lineWidth = 4.5; cx.lineCap = "round"; cx.beginPath();
+      cx.moveTo(cc + Math.cos(a) * inner, cc + Math.sin(a) * inner);
+      cx.lineTo(cc + Math.cos(a) * (inner + amp), cc + Math.sin(a) * (inner + amp));
+      cx.stroke();
+    }
+    tt += .05; requestAnimationFrame(ring);
+  })();
+  let ep = 0;
+  (function ecg() {
+    const p = document.getElementById("zav-ecg");
+    if (!p) return;
+    const pts = [], W = 120, H = 26;
+    for (let x = 0; x <= W; x += 2) { let y = H / 2; const ph = ((x + ep) % 40); if (ph > 18 && ph < 26) y = H / 2 - (ph - 18) * ((ph < 22) ? 3 : -3); pts.push(x + "," + y.toFixed(1)); }
+    p.setAttribute("points", pts.join(" "));
+    ep = (ep + 1.6) % 40; requestAnimationFrame(ecg);
+  })();
 }
 
 /* ================================================================ живой куиз (Kahoot) */

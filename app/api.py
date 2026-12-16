@@ -1082,7 +1082,7 @@ def create_app() -> FastAPI:
     async def tutor_chat_ep(body: TutorChatIn, request: Request, user: User = Depends(current_user)):
         """Ответ ИИ-репетитора в диалоге. ПОКА доступ только у админа (фича в разработке)."""
         if request.state.real_user_id not in settings.admin_ids:
-            raise svc.ServiceError("ИИ-репетитор пока в разработке.", 403)
+            raise svc.ServiceError("Раздел «Зав. отделение» пока доступен только администратору.", 403)
         from . import ai
         lang = body.lang if body.lang in ("ru", "uz", "en") else "ru"
         text = await ai.tutor_answer(body.messages, lang)  # ошибки → ServiceError (общий обработчик)
@@ -1095,10 +1095,10 @@ def create_app() -> FastAPI:
         Возвращает mp3. Текст ограничен по длине — защита от дорогого запроса.
         ПОКА доступ только у админа (фича в разработке)."""
         if request.state.real_user_id not in settings.admin_ids:
-            raise svc.ServiceError("ИИ-репетитор пока в разработке.", 403)
+            raise svc.ServiceError("Раздел «Зав. отделение» пока доступен только администратору.", 403)
         from . import elevenlabs as el
         if not el.is_enabled():
-            raise svc.ServiceError("Голос ИИ-репетитора пока не настроен.", 503)
+            raise svc.ServiceError("Голос «Зав. отделения» пока не настроен.", 503)
         text = (body.text or "").strip()
         if not text:
             raise svc.ServiceError("Пустой текст.")
