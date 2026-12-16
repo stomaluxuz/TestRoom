@@ -2454,9 +2454,11 @@ async function adminScreen(params = {}) {
       <button class="${tab === "lib" ? "on" : ""}" id="t5">📚 Библиотека</button>
       <button class="${tab === "courses" ? "on" : ""}" id="t6">🎓 Курсы</button>
       <button class="${tab === "cast" ? "on" : ""}" id="t4">📢 Рассылка</button>
-      <button class="${tab === "log" ? "on" : ""}" id="t2">Журнал</button></div>
+      <button class="${tab === "log" ? "on" : ""}" id="t2">Журнал</button>
+      <button id="t7">🩺 Репетитор</button></div>
     <div id="body"></div>
   `);
+  on("#t7", "click", () => go(tutorTestScreen));
   on("#t1", "click", () => go(adminScreen, { tab: "teachers" }, true));
   on("#t2", "click", () => go(adminScreen, { tab: "log" }, true));
   on("#t3", "click", () => go(adminScreen, { tab: "pay" }, true));
@@ -3266,6 +3268,79 @@ function drawAiChat(loading) {
       _aichat.push({ role: "assistant", content: "❌ " + e.message, sources: [] });
     }
     drawAiChat(false);
+  };
+  on("#send", "click", send);
+  const ta = document.getElementById("q");
+  if (ta) ta.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+}
+
+/* ================================================= ИИ-репетитор: тестовый экран (только админ) */
+let _tutor = [];
+let _tutorVoice = true;        // озвучивать ответы (если голос на сервере настроен)
+let _tutorVoiceOff = false;    // сервер сказал, что голос не настроен — больше не дёргаем TTS
+let _tutorAudio = null;        // текущее воспроизведение (чтобы прерывать предыдущее)
+
+function tutorTestScreen() {
+  if (!ME.is_admin) { render(`<h1>🩺 ИИ-репетитор</h1><div class="card muted">Доступно только администратору.</div>`); return; }
+  _tutor = [];
+  _tutorVoiceOff = false;
+  drawTutor(false);
+}
+
+async function playTutorTts(text) {
+  if (_tutorVoiceOff) return;
+  const headers = { "Content-Type": "application/json" };
+  if (tg && tg.initData) headers["X-Init-Data"] = tg.initData;
+  else if (devUser) headers["X-Dev-User"] = devUser;
+  let r;
+  try {
+    r = await fetch("/api/tts", { method: "POST", headers, body: JSON.stringify({ text }) });
+  } catch (e) { return; }  // сеть отвалилась — молча, текст уже показан
+  if (!r.ok) {
+    if (r.status === 503) { _tutorVoiceOff = true; toast("Голос ещё не настроен на сервере — пока только текст."); }
+    return;
+  }
+  try {
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    if (_tutorAudio) { try { _tutorAudio.pause(); } catch (e) {} }
+    _tutorAudio = new Audio(url);
+    _tutorAudio.onended = () => URL.revokeObjectURL(url);
+    await _tutorAudio.play();
+  } catch (e) { /* автоплей заблокирован браузером — не критично */ }
+}
+
+function drawTutor(loading) {
+  const rows = _tutor.map(m => m.role === "user"
+    ? `<div class="chatrow you"><div class="bubble you">${esc(m.content)}</div></div>`
+    : `<div class="chatrow ai"><div class="bubble ai">${esc(m.content).replace(/\n/g, "<br>")}</div>${m.voiced ? `<button class="link small tts-replay" data-i="${m.i}">🔊 Озвучить</button>` : ""}</div>`
+  ).join("");
+  render(`
+    <h1>🩺 ИИ-репетитор <span class="badge warn">тест · админ</span></h1>
+    <p class="muted small" style="margin:-4px 0 8px">Персонаж-наставник на дешёвой модели. ${_tutorVoiceOff ? "Голос на сервере пока не настроен — только текст." : "Ответы озвучиваются, если задан голос."}</p>
+    <label class="check" style="margin:0 0 10px"><input type="checkbox" id="vtoggle" ${_tutorVoice ? "checked" : ""}> Озвучивать ответы</label>
+    <div id="chatbox" class="chatbox">${rows || `<div class="muted small" style="padding:8px">Задай вопрос по теме — репетитор ответит в характере.</div>`}${loading ? `<div class="chatrow ai"><div class="bubble ai muted">… <span class="spin"></span></div></div>` : ""}</div>
+    <div class="chatinput"><textarea id="q" rows="2" placeholder="Вопрос репетитору…"></textarea><button class="btn" id="send" ${loading ? "disabled" : ""}>➤</button></div>
+  `);
+  const box = document.getElementById("chatbox"); if (box) box.scrollTop = box.scrollHeight;
+  on("#vtoggle", "change", e => { _tutorVoice = !!e.target.checked; });
+  onAll(".tts-replay", "click", el => { const m = _tutor.find(x => x.i === +el.dataset.i); if (m) playTutorTts(m.content); });
+  const send = async () => {
+    if (loading) return;
+    const ta = document.getElementById("q"); const txt = (ta && ta.value || "").trim();
+    if (!txt) return;
+    _tutor.push({ role: "user", content: txt });
+    drawTutor(true);
+    let answer = "";
+    try {
+      const r = await api("/api/tutor/chat", { json: { messages: _tutor.map(m => ({ role: m.role, content: m.content })), lang: LANG } });
+      answer = r.text || "—";
+      _tutor.push({ role: "assistant", content: answer, voiced: !_tutorVoiceOff, i: _tutor.length });
+    } catch (e) {
+      _tutor.push({ role: "assistant", content: "❌ " + e.message, voiced: false, i: _tutor.length });
+    }
+    drawTutor(false);
+    if (_tutorVoice && answer && !answer.startsWith("❌")) playTutorTts(answer);
   };
   on("#send", "click", send);
   const ta = document.getElementById("q");
