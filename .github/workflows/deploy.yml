@@ -5,7 +5,9 @@ name: Deploy to VPS
 #   DEPLOY_SSH_KEY   — приватный ключ деплоя (~/.ssh/testroom_deploy). Обязателен.
 #   ANTHROPIC_API_KEY — ключ ИИ. Если задан, при каждом деплое прописывается в /opt/testroom/.env
 #                       (точечно, одну строку; остальной .env не трогаем). Пусто — оставляем как есть.
-#   NEURONAI_API_KEY  — ключ NeuronAI (озвучка/клон голоса для видео-презентаций). Так же точечно.
+#   NEURONAI_API_KEY  — ключ NeuronAI (озвучка/клон голоса; запасное распознавание). Так же точечно.
+#   ELEVENLABS_API_KEY — ключ ElevenLabs (озвучка + распознавание «Зав. отделения»). Так же точечно.
+#   ELEVENLABS_VOICE_ID — id выбранного голоса ElevenLabs (без него озвучка выключена). Так же точечно.
 # Деплой также ставит системный ffmpeg (видео-презентации) и tesseract (OCR), если их ещё нет.
 # Прочие ключи (VOYAGE/BOT_TOKEN) уже лежат в /opt/testroom/.env на сервере — их не трогаем.
 
@@ -45,11 +47,15 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           NEURONAI_API_KEY: ${{ secrets.NEURONAI_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
         run: |
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no root@212.47.58.69 "bash -s -- '$ANTHROPIC_API_KEY' '$NEURONAI_API_KEY'" <<'EOF'
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no root@212.47.58.69 "bash -s -- '$ANTHROPIC_API_KEY' '$NEURONAI_API_KEY' '$ELEVENLABS_API_KEY' '$ELEVENLABS_VOICE_ID'" <<'EOF'
           set -e
           AKEY="${1:-}"
           NKEY="${2:-}"
+          EKEY="${3:-}"
+          EVID="${4:-}"
           tar -xzf /root/upd.tar.gz -C /opt/testroom
           # OCR сканов: системный tesseract + языки (ставим один раз, если ещё нет; сбой не ломает деплой)
           if ! command -v tesseract >/dev/null 2>&1; then
@@ -77,6 +83,24 @@ jobs:
             echo "NEURONAI_API_KEY: обновлён в .env"
           else
             echo "NEURONAI_API_KEY: секрет не задан — .env не трогаем"
+          fi
+          # Ключ ElevenLabs (озвучка + распознавание «Зав. отделения»): так же точечно.
+          if [ -n "$EKEY" ]; then
+            touch /opt/testroom/.env
+            sed -i '/^ELEVENLABS_API_KEY=/d' /opt/testroom/.env
+            printf 'ELEVENLABS_API_KEY=%s\n' "$EKEY" >> /opt/testroom/.env
+            echo "ELEVENLABS_API_KEY: обновлён в .env"
+          else
+            echo "ELEVENLABS_API_KEY: секрет не задан — .env не трогаем"
+          fi
+          # id голоса ElevenLabs (без него озвучка выключена, распознавание работает и так).
+          if [ -n "$EVID" ]; then
+            touch /opt/testroom/.env
+            sed -i '/^ELEVENLABS_VOICE_ID=/d' /opt/testroom/.env
+            printf 'ELEVENLABS_VOICE_ID=%s\n' "$EVID" >> /opt/testroom/.env
+            echo "ELEVENLABS_VOICE_ID: обновлён в .env"
+          else
+            echo "ELEVENLABS_VOICE_ID: секрет не задан — .env не трогаем"
           fi
           systemctl restart testroom
           rm -f /root/upd.tar.gz
