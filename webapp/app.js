@@ -3482,7 +3482,8 @@ async function zavOnRecStop() {
   const headers = {};
   if (tg && tg.initData) headers["X-Init-Data"] = tg.initData;
   else if (devUser) headers["X-Dev-User"] = devUser;
-  const ext = type.indexOf("mp4") >= 0 ? "mp4" : type.indexOf("ogg") >= 0 ? "ogg"
+  // iPhone пишет audio/mp4 — его надо слать как .m4a (расширение mp4 распознавалка не принимает)
+  const ext = /mp4|m4a|aac/.test(type) ? "m4a" : type.indexOf("ogg") >= 0 ? "ogg"
     : type.indexOf("mpeg") >= 0 ? "mp3" : type.indexOf("wav") >= 0 ? "wav" : "webm";
   const fd = new FormData();
   fd.append("file", blob, "voice." + ext);
