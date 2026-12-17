@@ -1111,6 +1111,32 @@ def create_app() -> FastAPI:
         return Response(content=audio, media_type="audio/mpeg",
                         headers={"Cache-Control": "no-store"})
 
+    # ------------------------------------------------ Зав. отделение: голосовой ввод (STT)
+    @app.post("/api/stt")
+    async def stt_ep(request: Request, file: UploadFile = File(...),
+                     user: User = Depends(current_user)):
+        """Распознать короткую запись с микрофона → текст (для устного ответа заведующему).
+        ПОКА доступ только у админа."""
+        if request.state.real_user_id not in settings.admin_ids:
+            raise svc.ServiceError("Раздел «Зав. отделение» пока доступен только администратору.", 403)
+        from . import neuronai
+        if not neuronai.is_enabled():
+            raise svc.ServiceError("Распознавание речи пока не настроено.", 503)
+        audio = await file.read()
+        if not audio:
+            raise svc.ServiceError("Пустая запись.")
+        if len(audio) > 10 * 1024 * 1024:
+            raise svc.ServiceError("Запись слишком длинная.")
+        try:
+            res = await neuronai.transcribe(
+                audio, language="auto",
+                filename=file.filename or "voice.webm",
+                content_type=file.content_type or "audio/webm",
+            )
+        except neuronai.NeuronAIError as e:
+            raise svc.ServiceError(e.message, 502)
+        return {"text": (res.get("text") or "").strip()}
+
     @app.post("/api/ai/song")
     async def ai_song(body: SongIn, request: Request, user: User = Depends(current_user),
                       db: AsyncSession = Depends(get_db)):

@@ -535,6 +535,12 @@ function render(html) {
   document.body.classList.remove("testing");
   document.body.classList.remove("home");  // ссылка на создателя — только на главном (её добавляют home-экраны)
   if (_zavAudio) { try { _zavAudio.pause(); } catch (e) {} _zavAudio = null; }  // уходим с экрана «Зав.» — глушим озвучку
+  if (_zavRecording || _zavStream) {  // и останавливаем запись с микрофона, если шла
+    _zavRecording = false;
+    if (_zavRec) { try { _zavRec.onstop = null; _zavRec.stop(); } catch (e) {} _zavRec = null; }
+    try { if (_zavStream) _zavStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    _zavStream = null; _zavChunks = [];
+  }
   hideTabs();  // нижнее меню — только на корневых экранах (их функции сами его показывают)
   $app.innerHTML = html; window.scrollTo(0, 0); bindLang();
 }
@@ -3285,6 +3291,7 @@ let _zavAudio = null;          // текущий Audio
 let _zavVoiceOff = false;      // сервер сказал: голос не настроен
 let _zavBusy = false;          // ждём ответ модели — не шлём повторно
 let _zavCtx = null, _zavAnalyser = null, _zavFreq = null, _zavEnergy = 0;  // Web Audio → кольцо реагирует на голос
+let _zavRec = null, _zavRecording = false, _zavChunks = [], _zavStream = null, _zavSttOff = false;  // запись с микрофона → STT
 
 const ZAV_EMO = {
   idle:    { cls: "zav-bob",       ring: "base",    sub: "Говорите после сигнала…", pat: "Терпение: 42%" },
@@ -3354,6 +3361,8 @@ function ensureZavCss() {
   .zav-mic::after{content:"";position:absolute;inset:-8px;border-radius:50%;border:2px solid rgba(60,210,236,.5);animation:zavPulse 2s ease-out infinite}
   @keyframes zavPulse{0%{transform:scale(.9);opacity:.8}100%{transform:scale(1.35);opacity:0}}
   .zav-mic svg{width:34px;height:34px}
+  .zav-mic.rec{background:radial-gradient(circle at 50% 35%,#ff6b6b,#c21f1f 70%);box-shadow:0 0 0 8px rgba(255,80,80,.16),0 0 42px rgba(255,70,70,.6)}
+  .zav-mic.rec::after{border-color:rgba(255,90,90,.6)}
   .zav-hint{margin-top:16px;text-align:center}
   .zav-hint button{background:none;border:0;color:#cfe0f1;font-family:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
   .zav-hint span{display:block;margin-top:4px;color:#8095ab;font-size:12px}
@@ -3372,7 +3381,7 @@ function ensureZavCss() {
 function zavScreen() {
   if (!(ME && ME.is_admin)) { render(`<h1>🩺 Зав. отделением</h1><div class="card muted">Доступно только администратору.</div>`); return; }
   ensureZavCss();
-  _zav = []; _zavVoiceOff = false; _zavSpeaking = false; _zavRingMode = "base"; _zavEnergy = 0; _zavBusy = false;
+  _zav = []; _zavVoiceOff = false; _zavSttOff = false; _zavSpeaking = false; _zavRingMode = "base"; _zavEnergy = 0; _zavBusy = false; _zavRecording = false;
   if (_zavAudio) { try { _zavAudio.pause(); } catch (e) {} _zavAudio = null; }
   render(`
     <div class="zav-screen"><div class="zav-in">
@@ -3395,7 +3404,7 @@ function zavScreen() {
         <button class="zav-mic" id="zav-mic" aria-label="Спросить"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M6 11a6 6 0 0 0 12 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 17v4M9 21h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
         <button class="zav-side flag" id="zav-giveup"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 21V4M5 4h11l-2 4 2 4H5" stroke-linejoin="round" stroke-linecap="round"/></svg></span>Сдаться</button>
       </div>
-      <div class="zav-hint"><button id="zav-hintbtn">Спросить подсказку</button><span>Текстовый разбор · голосовой приём скоро</span></div>
+      <div class="zav-hint"><button id="zav-hintbtn">Спросить подсказку</button><span>Нажмите микрофон и говорите · или «Текст»</span></div>
     </div></div>
     <div class="zav-compose" id="zav-compose">
       <textarea id="zav-q" rows="1" placeholder="Тема экзамена или ваш ответ…"></textarea>
@@ -3405,7 +3414,7 @@ function zavScreen() {
   `);
   zavLoops();
   on("#zav-text", "click", () => zavCompose(true));
-  on("#zav-mic", "click", () => zavCompose(true));
+  on("#zav-mic", "click", zavMic);
   on("#zav-cancel", "click", () => zavCompose(false));
   on("#zav-send", "click", zavSubmit);
   on("#zav-giveup", "click", () => { if (!_zavBusy) zavSend("Сдаюсь на этом вопросе. Дайте правильный ответ коротко — и спрашивайте дальше."); });
@@ -3418,6 +3427,78 @@ function zavCompose(open) {
   const c = document.getElementById("zav-compose"); if (!c) return;
   c.classList.toggle("on", !!open);
   if (open) { const q = document.getElementById("zav-q"); if (q) setTimeout(() => q.focus(), 30); }
+}
+
+// Голосовой ввод: тап по микрофону — начать запись, ещё тап — отправить на распознавание (STT)
+async function zavMic() {
+  if (_zavBusy) return;
+  if (_zavRecording) { zavStopRec(); return; }
+  if (_zavSttOff) { toast("Голосовой ввод не настроен — пишите текстом."); zavCompose(true); return; }
+  let stream;
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") throw 0;
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) {
+    toast("Микрофон недоступен — пишите текстом.");
+    zavCompose(true);
+    return;
+  }
+  _zavStream = stream;
+  _zavChunks = [];
+  let mr;
+  try { mr = new MediaRecorder(stream); }
+  catch (e) {
+    try { mr = new MediaRecorder(stream, { mimeType: "audio/webm" }); }
+    catch (e2) { zavStopStream(); toast("Запись не поддерживается — пишите текстом."); zavCompose(true); return; }
+  }
+  _zavRec = mr;
+  mr.ondataavailable = ev => { if (ev.data && ev.data.size) _zavChunks.push(ev.data); };
+  mr.onstop = zavOnRecStop;
+  try { mr.start(); } catch (e) { zavStopStream(); toast("Не удалось записать — пишите текстом."); zavCompose(true); return; }
+  _zavRecording = true;
+  const mic = document.getElementById("zav-mic"); if (mic) mic.classList.add("rec");
+  zavSetSub("Слушаю… нажмите микрофон, чтобы отправить");
+}
+
+function zavStopRec() {
+  if (_zavRec && _zavRecording) { try { _zavRec.stop(); } catch (e) {} }
+  _zavRecording = false;
+  const mic = document.getElementById("zav-mic"); if (mic) mic.classList.remove("rec");
+}
+
+function zavStopStream() {
+  try { if (_zavStream) _zavStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+  _zavStream = null;
+}
+
+async function zavOnRecStop() {
+  const chunks = _zavChunks; _zavChunks = [];
+  const type = (_zavRec && _zavRec.mimeType) || "audio/webm";
+  zavStopStream();
+  if (!document.getElementById("zav-ring")) return;   // ушли с экрана — ничего не шлём
+  if (!chunks.length) { zavSetSub("Ничего не записалось. Ещё раз?"); return; }
+  const blob = new Blob(chunks, { type });
+  zavSetSub("Распознаю…");
+  const headers = {};
+  if (tg && tg.initData) headers["X-Init-Data"] = tg.initData;
+  else if (devUser) headers["X-Dev-User"] = devUser;
+  const ext = type.indexOf("mp4") >= 0 ? "mp4" : type.indexOf("ogg") >= 0 ? "ogg"
+    : type.indexOf("mpeg") >= 0 ? "mp3" : type.indexOf("wav") >= 0 ? "wav" : "webm";
+  const fd = new FormData();
+  fd.append("file", blob, "voice." + ext);
+  let txt = "";
+  try {
+    const r = await fetch("/api/stt", { method: "POST", headers, body: fd });
+    if (!r.ok) {
+      let d = {}; try { d = await r.json(); } catch (e) {}
+      if (r.status === 503) { _zavSttOff = true; zavSetSub("Голосовой ввод не настроен — пишите текстом."); }
+      else zavSetSub((d.detail || "Не распознал") + " — попробуйте текстом.");
+      return;
+    }
+    const d = await r.json(); txt = (d.text || "").trim();
+  } catch (e) { zavSetSub("Сеть подвела — пишите текстом."); return; }
+  if (!txt) { zavSetSub("Не расслышал. Повторите или напишите."); return; }
+  zavSend(txt);
 }
 
 function zavSubmit() {
