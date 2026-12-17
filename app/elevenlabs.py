@@ -36,6 +36,37 @@ def _headers() -> dict:
     return {"xi-api-key": settings.elevenlabs_api_key, "Content-Type": "application/json"}
 
 
+def stt_enabled() -> bool:
+    """Распознавание речи (Scribe) требует только ключ (голос не нужен).
+
+    Важно: у самого API-ключа в кабинете ElevenLabs должно быть включено разрешение
+    speech_to_text — иначе вернётся 401 missing_permissions."""
+    return bool(settings.elevenlabs_api_key)
+
+
+async def transcribe(audio: bytes, *, filename: str = "voice.webm",
+                     content_type: str = "audio/webm", language: str | None = None) -> dict:
+    """Распознаёт речь через ElevenLabs Scribe. Возвращает {text, language}."""
+    if not settings.elevenlabs_api_key:
+        raise ElevenLabsError("Распознавание (ElevenLabs) не подключено.")
+    data = {"model_id": settings.elevenlabs_stt_model}
+    if language:
+        data["language_code"] = language
+    files = {"file": (filename, audio, content_type)}
+    try:
+        # multipart: заголовок только с ключом, Content-Type выставит httpx (boundary)
+        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
+            r = await client.post(f"{_base()}/speech-to-text",
+                                  headers={"xi-api-key": settings.elevenlabs_api_key},
+                                  data=data, files=files)
+    except httpx.HTTPError as e:
+        raise ElevenLabsError(f"ElevenLabs недоступен: {e}")
+    if r.status_code != 200:
+        raise ElevenLabsError(_err_text(r, "Не удалось распознать запись"))
+    j = r.json()
+    return {"text": (j.get("text") or "").strip(), "language": j.get("language_code", "")}
+
+
 def _base() -> str:
     return settings.elevenlabs_base.rstrip("/")
 

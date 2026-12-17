@@ -1119,20 +1119,27 @@ def create_app() -> FastAPI:
         ПОКА доступ только у админа."""
         if request.state.real_user_id not in settings.admin_ids:
             raise svc.ServiceError("Раздел «Зав. отделение» пока доступен только администратору.", 403)
+        from . import elevenlabs as el
         from . import neuronai
-        if not neuronai.is_enabled():
+        if not (el.stt_enabled() or neuronai.is_enabled()):
             raise svc.ServiceError("Распознавание речи пока не настроено.", 503)
         audio = await file.read()
         if not audio:
             raise svc.ServiceError("Пустая запись.")
         if len(audio) > 10 * 1024 * 1024:
             raise svc.ServiceError("Запись слишком длинная.")
+        fname = file.filename or "voice.webm"
+        ctype = file.content_type or "audio/webm"
+        # Один провайдер голоса — приоритет ElevenLabs; NeuronAI как запасной.
+        if el.stt_enabled():
+            try:
+                res = await el.transcribe(audio, filename=fname, content_type=ctype)
+                return {"text": (res.get("text") or "").strip()}
+            except el.ElevenLabsError as e:
+                if not neuronai.is_enabled():
+                    raise svc.ServiceError(e.message, 502)
         try:
-            res = await neuronai.transcribe(
-                audio, language="auto",
-                filename=file.filename or "voice.webm",
-                content_type=file.content_type or "audio/webm",
-            )
+            res = await neuronai.transcribe(audio, language="auto", filename=fname, content_type=ctype)
         except neuronai.NeuronAIError as e:
             raise svc.ServiceError(e.message, 502)
         return {"text": (res.get("text") or "").strip()}

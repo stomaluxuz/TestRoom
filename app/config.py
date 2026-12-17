@@ -92,6 +92,8 @@ class Settings:
     elevenlabs_style: float = field(default_factory=lambda: float(os.getenv("ELEVENLABS_STYLE", "0.6")))
     # Лимит длины одной реплики (символы) — защита от случайного дорогого запроса.
     elevenlabs_max_chars: int = field(default_factory=lambda: int(os.getenv("ELEVENLABS_MAX_CHARS", "600")))
+    # Распознавание речи (Scribe). У API-ключа должно быть разрешение speech_to_text.
+    elevenlabs_stt_model: str = field(default_factory=lambda: os.getenv("ELEVENLABS_STT_MODEL", "scribe_v1"))
 
     # Генерация песен (по умолчанию fal.ai — оплата по факту, без месячного минимума).
     # Пусто — услуга «Песня» выключена (кнопка скрыта, списаний нет).
