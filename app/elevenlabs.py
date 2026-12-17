@@ -80,13 +80,23 @@ _RE_CAPS = re.compile(r"[А-ЯЁ]{4,}")  # слово капсом = акцен�
 
 
 def _mood_tag(text: str) -> str:
-    """Подбирает актёрский тег eleven_v3 по настроению реплики. Базовый — из настроек
-    ([sarcastic]); при явном напоре/брани/капсе → [annoyed], при досаде/вздохе → [sighs].
-    Все теги в рамках образа циничного завотделением, поэтому мимо не бывает."""
+    """Подбирает актёрский тег eleven_v3 по накалу реплики:
+    — ЯРОСТЬ/КРИК ([shouting]) — когда реплика кричит: «?!», три и более «!», несколько слов
+      КАПСОМ, или брань вместе с капсом;
+    — раздражение ([annoyed]) — напор послабее: два «!», брань или одно слово капсом;
+    — досада ([sighs]) — «эх», «опять», «снова» и т.п.;
+    — иначе базовый тон ([sarcastic]).
+    Пустой perf_tag → подача выключена. Все теги в образе циничного зава, мимо не бьёт."""
     base = (settings.elevenlabs_perf_tag or "").strip()
     if not base:
         return ""
-    if text.count("!") >= 2 or _RE_PROFAN.search(text) or _RE_CAPS.search(text):
+    rage = (settings.elevenlabs_rage_tag or "").strip()
+    caps = len(_RE_CAPS.findall(text))
+    bang = text.count("!")
+    hot = ("?!" in text) or bang >= 3 or caps >= 2 or bool(_RE_PROFAN.search(text) and _RE_CAPS.search(text))
+    if rage and hot:
+        return rage
+    if bang >= 2 or _RE_PROFAN.search(text) or caps >= 1:
         return "[annoyed]"
     if _RE_SIGH.search(text):
         return "[sighs]"

@@ -92,13 +92,16 @@ class Settings:
     # GCJjzoSdli4nhmBTHdxv — задать через env ELEVENLABS_VOICE_ID. Голос должен быть доступен ключу.
     elevenlabs_voice_id: str = field(
         default_factory=lambda: os.getenv("ELEVENLABS_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb").strip())
-    # Экспрессия (0..1). Для v3 низкий stability = «Creative» режим: максимум эмоций и характера.
-    elevenlabs_stability: float = field(default_factory=lambda: float(os.getenv("ELEVENLABS_STABILITY", "0.25")))
+    # Экспрессия (0..1). Для v3 низкий stability = «Creative» режим: максимум эмоций, ярости и
+    # резких всплесков. Высокий style усиливает актёрскую подачу.
+    elevenlabs_stability: float = field(default_factory=lambda: float(os.getenv("ELEVENLABS_STABILITY", "0.2")))
     elevenlabs_similarity: float = field(default_factory=lambda: float(os.getenv("ELEVENLABS_SIMILARITY", "0.85")))
-    elevenlabs_style: float = field(default_factory=lambda: float(os.getenv("ELEVENLABS_STYLE", "0.7")))
-    # Актёрский тег подачи для eleven_v3 — добавляется в начало ТОЛЬКО озвучки (в тексте реплики
-    # не виден). Задаёт характер зав. отделения. Пусто → не добавлять. Только для моделей v3.
+    elevenlabs_style: float = field(default_factory=lambda: float(os.getenv("ELEVENLABS_STYLE", "0.8")))
+    # Актёрские теги подачи для eleven_v3 — добавляются в начало ТОЛЬКО озвучки (в тексте реплики
+    # не видны). perf_tag — базовый тон (сарказм); rage_tag — для самых злых реплик (крик/ярость).
+    # Пусто в perf_tag → подача выключена целиком. Только для моделей v3.
     elevenlabs_perf_tag: str = field(default_factory=lambda: os.getenv("ELEVENLABS_PERF_TAG", "[sarcastic]"))
+    elevenlabs_rage_tag: str = field(default_factory=lambda: os.getenv("ELEVENLABS_RAGE_TAG", "[shouting]"))
     # Лимит длины одной реплики (символы) — защита от случайного дорогого запроса.
     elevenlabs_max_chars: int = field(default_factory=lambda: int(os.getenv("ELEVENLABS_MAX_CHARS", "600")))
     # Распознавание речи (Scribe). У API-ключа должно быть разрешение speech_to_text.
