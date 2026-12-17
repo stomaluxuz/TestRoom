@@ -71,6 +71,19 @@ def _base() -> str:
     return settings.elevenlabs_base.rstrip("/")
 
 
+def _stage(text: str, model: str) -> str:
+    """Для моделей eleven_v3 добавляет актёрский тег подачи (напр. [sarcastic]) в начало —
+    это задаёт характер заведующего. Тег идёт ТОЛЬКО в озвучку, в тексте реплики его нет.
+    Для не-v3 моделей теги читались бы вслух буквально, поэтому ничего не добавляем."""
+    if "v3" not in (model or ""):
+        return text
+    tag = (settings.elevenlabs_perf_tag or "").strip()
+    t = text.lstrip()
+    if not tag or t.startswith("["):   # уже есть тег — не дублируем
+        return text
+    return f"{tag} {text}"
+
+
 def _voice_settings() -> dict:
     """Настройки экспрессии. Ниже stability + выше style = живее и язвительнее."""
     return {
@@ -89,9 +102,10 @@ async def synthesize(text: str, voice_id: str | None = None, *,
     vid = voice_id or settings.elevenlabs_voice_id
     if not vid:
         raise ElevenLabsError("Голос ещё не выбран (ELEVENLABS_VOICE_ID).")
+    model = model_id or settings.elevenlabs_model
     body = {
-        "text": text,
-        "model_id": model_id or settings.elevenlabs_model,
+        "text": _stage(text, model),
+        "model_id": model,
         "voice_settings": _voice_settings(),
     }
     url = f"{_base()}/text-to-speech/{vid}"

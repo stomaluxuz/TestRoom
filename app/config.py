@@ -82,8 +82,9 @@ class Settings:
     # КОНКРЕТНЫЙ голос выбираем позже — вписать его id в ELEVENLABS_VOICE_ID, код не трогать.
     elevenlabs_api_key: str = field(default_factory=lambda: os.getenv("ELEVENLABS_API_KEY", ""))
     elevenlabs_base: str = field(default_factory=lambda: os.getenv("ELEVENLABS_BASE", "https://api.elevenlabs.io/v1"))
-    # Модель: eleven_multilingual_v2 — стабильная; eleven_v3 — выразительнее (теги эмоций), дороже.
-    elevenlabs_model: str = field(default_factory=lambda: os.getenv("ELEVENLABS_MODEL", "eleven_multilingual_v2"))
+    # Модель: eleven_v3 — выразительная, отыгрывает характер и понимает актёрские теги [sarcastic];
+    # eleven_multilingual_v2 — ровнее/стабильнее. Для зав. отделения нужен характер → v3.
+    elevenlabs_model: str = field(default_factory=lambda: os.getenv("ELEVENLABS_MODEL", "eleven_v3"))
     # Голос заведующего. По умолчанию — George (JBFqnCBsd6RMkjVDRZzb): глубокий зрелый мужской,
     # стандартный (premade) голос — работает даже на БЕСПЛАТНОМ тарифе ElevenLabs, русский
     # произносит через eleven_multilingual_v2 (с лёгким акцентом). Для нативного русского нужен
@@ -91,10 +92,13 @@ class Settings:
     # GCJjzoSdli4nhmBTHdxv — задать через env ELEVENLABS_VOICE_ID. Голос должен быть доступен ключу.
     elevenlabs_voice_id: str = field(
         default_factory=lambda: os.getenv("ELEVENLABS_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb").strip())
-    # Экспрессия (0..1). Ниже stability + выше style = живее и язвительнее (подобрано на тестах).
-    elevenlabs_stability: float = field(default_factory=lambda: float(os.getenv("ELEVENLABS_STABILITY", "0.4")))
-    elevenlabs_similarity: float = field(default_factory=lambda: float(os.getenv("ELEVENLABS_SIMILARITY", "0.8")))
-    elevenlabs_style: float = field(default_factory=lambda: float(os.getenv("ELEVENLABS_STYLE", "0.6")))
+    # Экспрессия (0..1). Для v3 низкий stability = «Creative» режим: максимум эмоций и характера.
+    elevenlabs_stability: float = field(default_factory=lambda: float(os.getenv("ELEVENLABS_STABILITY", "0.25")))
+    elevenlabs_similarity: float = field(default_factory=lambda: float(os.getenv("ELEVENLABS_SIMILARITY", "0.85")))
+    elevenlabs_style: float = field(default_factory=lambda: float(os.getenv("ELEVENLABS_STYLE", "0.7")))
+    # Актёрский тег подачи для eleven_v3 — добавляется в начало ТОЛЬКО озвучки (в тексте реплики
+    # не виден). Задаёт характер зав. отделения. Пусто → не добавлять. Только для моделей v3.
+    elevenlabs_perf_tag: str = field(default_factory=lambda: os.getenv("ELEVENLABS_PERF_TAG", "[sarcastic]"))
     # Лимит длины одной реплики (символы) — защита от случайного дорогого запроса.
     elevenlabs_max_chars: int = field(default_factory=lambda: int(os.getenv("ELEVENLABS_MAX_CHARS", "600")))
     # Распознавание речи (Scribe). У API-ключа должно быть разрешение speech_to_text.
