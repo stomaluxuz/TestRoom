@@ -84,11 +84,13 @@ class Settings:
     elevenlabs_base: str = field(default_factory=lambda: os.getenv("ELEVENLABS_BASE", "https://api.elevenlabs.io/v1"))
     # Модель: eleven_multilingual_v2 — стабильная; eleven_v3 — выразительнее (теги эмоций), дороже.
     elevenlabs_model: str = field(default_factory=lambda: os.getenv("ELEVENLABS_MODEL", "eleven_multilingual_v2"))
-    # Голос заведующего. По умолчанию — Alexey (Deep Russian Storyteller): нативный русский,
-    # глубокий зрелый мужской. Сменить можно через env ELEVENLABS_VOICE_ID (напр. Maximus —
-    # GCJjzoSdli4nhmBTHdxv). Голос должен быть доступен аккаунту ключа ElevenLabs.
+    # Голос заведующего. По умолчанию — George (JBFqnCBsd6RMkjVDRZzb): глубокий зрелый мужской,
+    # стандартный (premade) голос — работает даже на БЕСПЛАТНОМ тарифе ElevenLabs, русский
+    # произносит через eleven_multilingual_v2 (с лёгким акцентом). Для нативного русского нужен
+    # платный план + «библиотечный» голос, напр. Alexey LlfRWlOnd3NaQBSoUtnl или Maximus
+    # GCJjzoSdli4nhmBTHdxv — задать через env ELEVENLABS_VOICE_ID. Голос должен быть доступен ключу.
     elevenlabs_voice_id: str = field(
-        default_factory=lambda: os.getenv("ELEVENLABS_VOICE_ID", "LlfRWlOnd3NaQBSoUtnl").strip())
+        default_factory=lambda: os.getenv("ELEVENLABS_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb").strip())
     # Экспрессия (0..1). Ниже stability + выше style = живее и язвительнее (подобрано на тестах).
     elevenlabs_stability: float = field(default_factory=lambda: float(os.getenv("ELEVENLABS_STABILITY", "0.4")))
     elevenlabs_similarity: float = field(default_factory=lambda: float(os.getenv("ELEVENLABS_SIMILARITY", "0.8")))
