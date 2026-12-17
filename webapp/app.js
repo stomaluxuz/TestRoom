@@ -3574,6 +3574,13 @@ async function zavSend(text) {
   _zavBusy = false;
 }
 
+// Один переиспользуемый аудио-элемент: «разблокируется» на первом касании (приветствие),
+// дальше iOS разрешает проигрывать ответы программно.
+function zavAudioEl() {
+  if (!_zavAudio) { _zavAudio = new Audio(); _zavAudio.preload = "auto"; }
+  return _zavAudio;
+}
+
 async function zavPlay(text, emo) {
   zavSetEmotion(emo);
   if (_zavVoiceOff) { zavSetSub("Текст готов · голос не настроен"); return; }
@@ -3582,21 +3589,28 @@ async function zavPlay(text, emo) {
   else if (devUser) headers["X-Dev-User"] = devUser;
   let r;
   try { r = await fetch("/api/tts", { method: "POST", headers, body: JSON.stringify({ text }) }); }
-  catch (e) { zavIdle(); return; }
+  catch (e) { zavSetSub("Голос: нет связи"); zavIdle(); return; }
   if (!r.ok) {
     if (r.status === 503) { _zavVoiceOff = true; zavSetSub("Текст готов · голос не настроен"); }
-    else zavIdle();
+    else {
+      let d = {}; try { d = await r.json(); } catch (e) {}
+      zavSetSub("Голос ✕ " + r.status + ": " + String(d.detail || "ошибка").slice(0, 90));
+      zavIdle();
+    }
     return;
   }
   try {
     const blob = await r.blob();
+    if (!blob || blob.size < 200) { zavSetSub("Голос: пустой ответ от сервера"); zavIdle(); return; }
     const url = URL.createObjectURL(blob);
-    if (_zavAudio) { try { _zavAudio.pause(); } catch (e) {} }
-    const a = new Audio(url); _zavAudio = a;
-    zavWireAnalyser(a);
-    a.onended = () => { try { URL.revokeObjectURL(url); } catch (e) {} if (_zavAudio === a) zavIdle(); };
+    const a = zavAudioEl();
+    if (a._url) { try { URL.revokeObjectURL(a._url); } catch (e) {} }
+    a._url = url;
+    a.onended = () => { if (_zavAudio === a) zavIdle(); };
+    a.src = url;
+    try { a.load(); } catch (e) {}
     await a.play();
-  } catch (e) { zavIdle(); }  // автоплей заблокирован — текст уже на экране
+  } catch (e) { zavSetSub("Голос: тапните экран и повторите"); zavIdle(); }
 }
 
 // Web Audio: кольцо пульсирует в такт реальному голосу (если браузер даёт)
