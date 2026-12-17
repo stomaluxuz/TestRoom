@@ -3389,7 +3389,7 @@ function zavScreen() {
         <div class="zav-avatar zav-bob" id="zav-av"><img src="/static/capybara.jpg" alt="Зав. отделением (капибара)"></div>
       </div></div>
       <div class="zav-id">Зав. отделением (капибара) <span class="live"><i></i>В ЭФИРЕ</span></div>
-      <div class="zav-bubble"><p id="zav-line">Ну-с, светило науки. Чем порадуете? Задавайте вопрос — разберём по косточкам.</p><span class="sub" id="zav-sub">Говорите после сигнала…</span></div>
+      <div class="zav-bubble"><p id="zav-line">Ну-с, светило науки. Назовите тему — и проверим, что вы знаете. Экзамен начинается.</p><span class="sub" id="zav-sub">Назовите тему экзамена…</span></div>
       <div class="zav-controls">
         <button class="zav-side" id="zav-text"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" stroke-linecap="round"/></svg></span>Текст</button>
         <button class="zav-mic" id="zav-mic" aria-label="Спросить"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M6 11a6 6 0 0 0 12 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 17v4M9 21h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
@@ -3398,7 +3398,7 @@ function zavScreen() {
       <div class="zav-hint"><button id="zav-hintbtn">Спросить подсказку</button><span>Текстовый разбор · голосовой приём скоро</span></div>
     </div></div>
     <div class="zav-compose" id="zav-compose">
-      <textarea id="zav-q" rows="1" placeholder="Напишите вопрос заведующему…"></textarea>
+      <textarea id="zav-q" rows="1" placeholder="Тема экзамена или ваш ответ…"></textarea>
       <button class="x" id="zav-cancel" aria-label="Отмена">✕</button>
       <button id="zav-send" aria-label="Отправить">➤</button>
     </div>
@@ -3408,7 +3408,7 @@ function zavScreen() {
   on("#zav-mic", "click", () => zavCompose(true));
   on("#zav-cancel", "click", () => zavCompose(false));
   on("#zav-send", "click", zavSubmit);
-  on("#zav-giveup", "click", () => { if (!_zavBusy) zavSend("Сдаюсь. Объясните правильный ответ сами, по порядку."); });
+  on("#zav-giveup", "click", () => { if (!_zavBusy) zavSend("Сдаюсь на этом вопросе. Дайте правильный ответ коротко — и спрашивайте дальше."); });
   on("#zav-hintbtn", "click", () => { if (!_zavBusy) zavSend("Дайте подсказку, только не весь ответ сразу."); });
   const q = document.getElementById("zav-q");
   if (q) q.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); zavSubmit(); } });
