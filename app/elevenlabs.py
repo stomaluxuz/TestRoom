@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 
 import httpx
 
@@ -71,17 +72,37 @@ def _base() -> str:
     return settings.elevenlabs_base.rstrip("/")
 
 
+# Сигналы настроения в самой реплике (чат и озвучка — разные вызовы, настроение не передаётся,
+# поэтому определяем его по тексту ответа заведующего).
+_RE_PROFAN = re.compile(r"чёрт|черт|блин|хрень|дерьм|задолбал|балбес|олух|двоечник|какого хрена|ни черта|офиге", re.I)
+_RE_SIGH = re.compile(r"(^|[\s,—-])эх\b|ну вот|опять|снова|как всегда|боже|о господи|за что мне", re.I)
+_RE_CAPS = re.compile(r"[А-ЯЁ]{4,}")  # слово капсом = акцент/напор
+
+
+def _mood_tag(text: str) -> str:
+    """Подбирает актёрский тег eleven_v3 по настроению реплики. Базовый — из настроек
+    ([sarcastic]); при явном напоре/брани/капсе → [annoyed], при досаде/вздохе → [sighs].
+    Все теги в рамках образа циничного завотделением, поэтому мимо не бывает."""
+    base = (settings.elevenlabs_perf_tag or "").strip()
+    if not base:
+        return ""
+    if text.count("!") >= 2 or _RE_PROFAN.search(text) or _RE_CAPS.search(text):
+        return "[annoyed]"
+    if _RE_SIGH.search(text):
+        return "[sighs]"
+    return base
+
+
 def _stage(text: str, model: str) -> str:
-    """Для моделей eleven_v3 добавляет актёрский тег подачи (напр. [sarcastic]) в начало —
-    это задаёт характер заведующего. Тег идёт ТОЛЬКО в озвучку, в тексте реплики его нет.
-    Для не-v3 моделей теги читались бы вслух буквально, поэтому ничего не добавляем."""
+    """Для моделей eleven_v3 добавляет актёрский тег подачи по настроению (напр. [sarcastic],
+    [annoyed], [sighs]) в начало — это задаёт характер заведующего. Тег идёт ТОЛЬКО в озвучку,
+    в тексте реплики его нет. Для не-v3 моделей теги читались бы вслух буквально — не добавляем."""
     if "v3" not in (model or ""):
         return text
-    tag = (settings.elevenlabs_perf_tag or "").strip()
-    t = text.lstrip()
-    if not tag or t.startswith("["):   # уже есть тег — не дублируем
+    if text.lstrip().startswith("["):   # модель сама вставила ремарку — не дублируем
         return text
-    return f"{tag} {text}"
+    tag = _mood_tag(text)
+    return f"{tag} {text}" if tag else text
 
 
 def _voice_settings() -> dict:
