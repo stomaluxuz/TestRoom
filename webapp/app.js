@@ -3292,6 +3292,7 @@ let _zavVoiceOff = false;      // сервер сказал: голос не н�
 let _zavBusy = false;          // ждём ответ модели — не шлём повторно
 let _zavCtx = null, _zavAnalyser = null, _zavFreq = null, _zavEnergy = 0;  // Web Audio → кольцо реагирует на голос
 let _zavRec = null, _zavRecording = false, _zavChunks = [], _zavStream = null, _zavSttOff = false;  // запись с микрофона → STT
+let _zavGreeted = false;       // приветствие озвучиваем один раз — при первом касании экрана
 
 const ZAV_EMO = {
   idle:    { cls: "zav-bob",       ring: "base",    sub: "Говорите после сигнала…", pat: "Терпение: 42%" },
@@ -3381,7 +3382,7 @@ function ensureZavCss() {
 function zavScreen() {
   if (!(ME && ME.is_admin)) { render(`<h1>🩺 Зав. отделением</h1><div class="card muted">Доступно только администратору.</div>`); return; }
   ensureZavCss();
-  _zav = []; _zavVoiceOff = false; _zavSttOff = false; _zavSpeaking = false; _zavRingMode = "base"; _zavEnergy = 0; _zavBusy = false; _zavRecording = false;
+  _zav = []; _zavVoiceOff = false; _zavSttOff = false; _zavSpeaking = false; _zavRingMode = "base"; _zavEnergy = 0; _zavBusy = false; _zavRecording = false; _zavGreeted = false;
   if (_zavAudio) { try { _zavAudio.pause(); } catch (e) {} _zavAudio = null; }
   render(`
     <div class="zav-screen"><div class="zav-in">
@@ -3413,14 +3414,27 @@ function zavScreen() {
     </div>
   `);
   zavLoops();
-  on("#zav-text", "click", () => zavCompose(true));
-  on("#zav-mic", "click", zavMic);
+  // первый тап «будит» зава — он озвучивает приветствие (телефон даёт звук после касания)
+  on("#zav-text", "click", () => { if (zavGreet()) return; zavCompose(true); });
+  on("#zav-mic", "click", () => { if (zavGreet()) return; zavMic(); });
   on("#zav-cancel", "click", () => zavCompose(false));
   on("#zav-send", "click", zavSubmit);
-  on("#zav-giveup", "click", () => { if (!_zavBusy) zavSend("Сдаюсь на этом вопросе. Дайте правильный ответ коротко — и спрашивайте дальше."); });
-  on("#zav-hintbtn", "click", () => { if (!_zavBusy) zavSend("Дайте подсказку, только не весь ответ сразу."); });
+  on("#zav-giveup", "click", () => { if (zavGreet()) return; if (!_zavBusy) zavSend("Сдаюсь на этом вопросе. Дайте правильный ответ коротко — и спрашивайте дальше."); });
+  on("#zav-hintbtn", "click", () => { if (zavGreet()) return; if (!_zavBusy) zavSend("Дайте подсказку, только не весь ответ сразу."); });
   const q = document.getElementById("zav-q");
   if (q) q.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); zavSubmit(); } });
+}
+
+// Озвучка приветствия при первом касании. true = тап потрачен на приветствие (действие не выполняем).
+function zavGreet() {
+  if (_zavGreeted) return false;
+  _zavGreeted = true;
+  if (_zavVoiceOff) return false;        // озвучки нет — касание работает как обычно
+  const el = document.getElementById("zav-line");
+  const txt = el ? (el.textContent || "").trim() : "";
+  if (!txt) return false;
+  zavPlay(txt, "speak");                  // зав встречает голосом, кольцо оживает
+  return true;
 }
 
 function zavCompose(open) {
@@ -3434,6 +3448,7 @@ async function zavMic() {
   if (_zavBusy) return;
   if (_zavRecording) { zavStopRec(); return; }
   if (_zavSttOff) { toast("Голосовой ввод не настроен — пишите текстом."); zavCompose(true); return; }
+  if (_zavAudio) { try { _zavAudio.pause(); } catch (e) {} }  // глушим озвучку, чтобы не писать её в микрофон
   let stream;
   try {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") throw 0;
