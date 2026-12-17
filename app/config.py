@@ -101,7 +101,7 @@ class Settings:
     # не видны). perf_tag — базовый тон (сарказм); rage_tag — для самых злых реплик (крик/ярость).
     # Пусто в perf_tag → подача выключена целиком. Только для моделей v3.
     elevenlabs_perf_tag: str = field(default_factory=lambda: os.getenv("ELEVENLABS_PERF_TAG", "[sarcastic]"))
-    elevenlabs_rage_tag: str = field(default_factory=lambda: os.getenv("ELEVENLABS_RAGE_TAG", "[shouting]"))
+    elevenlabs_rage_tag: str = field(default_factory=lambda: os.getenv("ELEVENLABS_RAGE_TAG", "[yelling]"))
     # Лимит длины одной реплики (символы) — защита от случайного дорогого запроса.
     elevenlabs_max_chars: int = field(default_factory=lambda: int(os.getenv("ELEVENLABS_MAX_CHARS", "600")))
     # Распознавание речи (Scribe). У API-ключа должно быть разрешение speech_to_text.
