@@ -111,6 +111,16 @@ class Settings:
     # Распознавание речи (Scribe). У API-ключа должно быть разрешение speech_to_text.
     elevenlabs_stt_model: str = field(default_factory=lambda: os.getenv("ELEVENLABS_STT_MODEL", "scribe_v1"))
 
+    # Google Cloud Text-to-Speech — ОСНОВНОЙ движок озвучки тьютора, если задан ключ
+    # (символьный тариф: Wavenet 4 млн/мес бесплатно, хватает с запасом). Ключ отправляется
+    # в заголовке X-goog-api-key. Голос по умолчанию — ru-RU-Wavenet-D (мужской, зрелый);
+    # у русского нет Neural2, зато Wavenet стабилен. Можно поменять на ru-RU-Chirp3-HD-<Name>
+    # через GOOGLE_TTS_VOICE. Пусто в ключе → используется ElevenLabs.
+    google_tts_api_key: str = field(default_factory=lambda: os.getenv("GOOGLE_TTS_API_KEY", ""))
+    google_tts_voice: str = field(default_factory=lambda: os.getenv("GOOGLE_TTS_VOICE", "ru-RU-Wavenet-D"))
+    google_tts_lang: str = field(default_factory=lambda: os.getenv("GOOGLE_TTS_LANG", "ru-RU"))
+    google_tts_rate: float = field(default_factory=lambda: float(os.getenv("GOOGLE_TTS_RATE", "1.0")))
+
     # Генерация песен (по умолчанию fal.ai — оплата по факту, без месячного минимума).
     # Пусто — услуга «Песня» выключена (кнопка скрыта, списаний нет).
     song_api_key: str = field(default_factory=lambda: os.getenv("SONG_API_KEY", "") or os.getenv("FAL_KEY", ""))

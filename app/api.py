@@ -1088,17 +1088,19 @@ def create_app() -> FastAPI:
         text = await ai.tutor_answer(body.messages, lang)  # ошибки → ServiceError (общий обработчик)
         return {"text": text}
 
-    # ------------------------------------------------ ИИ-репетитор: озвучка (ElevenLabs)
+    # ------------------------------------------------ ИИ-репетитор: озвучка (Google TTS / ElevenLabs)
     @app.post("/api/tts")
     async def tts_ep(body: TtsIn, request: Request, user: User = Depends(current_user)):
-        """Озвучить короткую реплику ИИ-репетитора. Голос — из настроек (ELEVENLABS_VOICE_ID).
-        Возвращает mp3 (аудио стримом — надёжно играет на iOS). Синхронный показ текста
-        фронт делает по длительности аудио. Текст ограничен по длине — защита от дорогого
-        запроса. ПОКА доступ только у админа (фича в разработке)."""
+        """Озвучить короткую реплику ИИ-репетитора. Основной движок — Google Cloud TTS
+        (если задан GOOGLE_TTS_API_KEY), запасной — ElevenLabs. Возвращает mp3 (аудио
+        стримом — надёжно играет на iOS). Синхронный показ текста фронт делает по
+        длительности аудио. Текст ограничен по длине — защита от дорогого запроса.
+        ПОКА доступ только у админа (фича в разработке)."""
         if request.state.real_user_id not in settings.admin_ids:
             raise svc.ServiceError("Раздел «Зав. отделение» пока доступен только администратору.", 403)
         from . import elevenlabs as el
-        if not el.is_enabled():
+        from . import googletts as gt
+        if not (gt.is_enabled() or el.is_enabled()):
             raise svc.ServiceError("Голос «Зав. отделения» пока не настроен.", 503)
         text = (body.text or "").strip()
         if not text:
@@ -1106,8 +1108,11 @@ def create_app() -> FastAPI:
         if len(text) > settings.elevenlabs_max_chars:
             text = text[: settings.elevenlabs_max_chars]
         try:
-            audio = await el.synthesize(text)
-        except el.ElevenLabsError as e:
+            if gt.is_enabled():
+                audio = await gt.synthesize(text)
+            else:
+                audio = await el.synthesize(text)
+        except (gt.GoogleTTSError, el.ElevenLabsError) as e:
             raise svc.ServiceError(e.message, 502)
         return Response(content=audio, media_type="audio/mpeg",
                         headers={"Cache-Control": "no-store"})
