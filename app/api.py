@@ -1092,8 +1092,8 @@ def create_app() -> FastAPI:
     @app.post("/api/tts")
     async def tts_ep(body: TtsIn, request: Request, user: User = Depends(current_user)):
         """Озвучить короткую реплику ИИ-репетитора. Голос — из настроек (ELEVENLABS_VOICE_ID).
-        Возвращает JSON {audio (mp3 в base64), chars, starts} — таймкоды нужны, чтобы текст
-        на экране появлялся синхронно с речью. Текст ограничен по длине — защита от дорогого
+        Возвращает mp3 (аудио стримом — надёжно играет на iOS). Синхронный показ текста
+        фронт делает по длительности аудио. Текст ограничен по длине — защита от дорогого
         запроса. ПОКА доступ только у админа (фича в разработке)."""
         if request.state.real_user_id not in settings.admin_ids:
             raise svc.ServiceError("Раздел «Зав. отделение» пока доступен только администратору.", 403)
@@ -1106,10 +1106,11 @@ def create_app() -> FastAPI:
         if len(text) > settings.elevenlabs_max_chars:
             text = text[: settings.elevenlabs_max_chars]
         try:
-            res = await el.synthesize_timed(text)
+            audio = await el.synthesize(text)
         except el.ElevenLabsError as e:
             raise svc.ServiceError(e.message, 502)
-        return {"audio": res["audio_base64"], "chars": res["chars"], "starts": res["starts"]}
+        return Response(content=audio, media_type="audio/mpeg",
+                        headers={"Cache-Control": "no-store"})
 
     # ------------------------------------------------ Зав. отделение: голосовой ввод (STT)
     @app.post("/api/stt")

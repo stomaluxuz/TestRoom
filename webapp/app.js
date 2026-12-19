@@ -3601,15 +3601,9 @@ async function zavPlay(text, emo) {
     }
     return;
   }
-  let j;
-  try { j = await r.json(); } catch (e) { zavSetLine(text); zavSetSub("Голос: пустой ответ"); zavIdle(); return; }
-  const b64 = j && j.audio;
-  if (!b64 || b64.length < 200) { zavSetLine(text); zavSetSub("Голос: пустой ответ от сервера"); zavIdle(); return; }
   try {
-    // base64 → Blob → object-URL: на iOS/Telegram WebView это надёжный путь
-    // воспроизведения (data:-URL там часто не играет).
-    const blob = new Blob([zavB64ToBytes(b64)], { type: "audio/mpeg" });
-    if (blob.size < 200) { zavSetLine(text); zavSetSub("Голос: пустой ответ от сервера"); zavIdle(); return; }
+    const blob = await r.blob();   // mp3 как Blob — надёжно играет на iOS/Telegram WebView
+    if (!blob || blob.size < 200) { zavSetLine(text); zavSetSub("Голос: пустой ответ от сервера"); zavIdle(); return; }
     const url = URL.createObjectURL(blob);
     const a = zavAudioEl();
     if (a._url) { try { URL.revokeObjectURL(a._url); } catch (e) {} }
@@ -3620,40 +3614,23 @@ async function zavPlay(text, emo) {
     _zavSpeaking = true;
     zavSetLine("…");
     await a.play();
-    zavSyncReveal(a, text, (j.chars || []), (j.starts || []));  // текст «печатается» в такт речи
+    zavSyncReveal(a, text);   // текст «печатается» в такт длительности речи
   } catch (e) { zavSetLine(text); zavSetSub("Голос: тапните экран и повторите"); zavIdle(); }
 }
 
-// base64 → Uint8Array (для Blob аудио)
-function zavB64ToBytes(b64) {
-  const bin = atob(b64);
-  const n = bin.length;
-  const bytes = new Uint8Array(n);
-  for (let i = 0; i < n; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
-}
-
-// Синхронный показ текста: по посимвольным таймкодам ElevenLabs (starts[i] — когда звучит
-// chars[i]); если таймкодов нет — пропорционально длительности аудио. Крутится на
-// requestAnimationFrame, пока играет именно этот аудио-элемент.
-function zavSyncReveal(a, text, chars, starts) {
+// Синхронный показ текста: раскрываем пропорционально ходу аудио (currentTime / duration).
+// Пока длительность ещё не известна — идём по оценке ~16 симв/сек, затем выравниваемся.
+// Крутится на requestAnimationFrame, пока играет именно этот аудио-элемент.
+function zavSyncReveal(a, text) {
   const total = text.length;
-  const useTs = Array.isArray(starts) && starts.length > 0;
-  const same = useTs && Array.isArray(chars) && chars.length === total;  // 1:1 с текстом
   const step = () => {
     if (_zavAudio !== a) return;                 // началась другая реплика — выходим
+    if (a.ended) { zavSetLine(text); return; }
     const t = a.currentTime || 0;
-    let k;
-    if (useTs) {
-      let c = 0; while (c < starts.length && starts[c] <= t) c++;
-      k = same ? c : Math.round(total * c / starts.length);
-    } else {
-      const d = a.duration || 0;
-      k = d > 0 ? Math.floor(total * t / d) : total;
-    }
+    const d = a.duration;
+    let k = (d && isFinite(d) && d > 0) ? Math.floor(total * (t / d)) : Math.floor(t * 16);
     if (k < 1) k = 1; if (k > total) k = total;
     zavSetLine(text.slice(0, k));
-    if (a.ended) { zavSetLine(text); return; }
     if (!a.paused) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
