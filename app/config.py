@@ -117,7 +117,9 @@ class Settings:
     # у русского нет Neural2, зато Wavenet стабилен. Можно поменять на ru-RU-Chirp3-HD-<Name>
     # через GOOGLE_TTS_VOICE. Пусто в ключе → используется ElevenLabs.
     google_tts_api_key: str = field(default_factory=lambda: os.getenv("GOOGLE_TTS_API_KEY", ""))
-    google_tts_voice: str = field(default_factory=lambda: os.getenv("GOOGLE_TTS_VOICE", "ru-RU-Wavenet-D"))
+    # Голос. Chirp3-HD — новейшее, живое поколение (мужские ru-RU: Charon, Fenrir, Orus, Puck;
+    # Charon — глубокий, солидный). Wavenet звучит «по-роботски». Меняется через GOOGLE_TTS_VOICE.
+    google_tts_voice: str = field(default_factory=lambda: os.getenv("GOOGLE_TTS_VOICE", "ru-RU-Chirp3-HD-Charon"))
     google_tts_lang: str = field(default_factory=lambda: os.getenv("GOOGLE_TTS_LANG", "ru-RU"))
     google_tts_rate: float = field(default_factory=lambda: float(os.getenv("GOOGLE_TTS_RATE", "1.0")))
     # Google Cloud Speech-to-Text — распознавание речи «Зав. отделения» тем же ключом

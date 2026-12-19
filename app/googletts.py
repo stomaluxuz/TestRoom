@@ -39,10 +39,15 @@ async def synthesize(text: str, *, voice: str | None = None, lang: str | None = 
         raise GoogleTTSError("Озвучка (Google TTS) не подключена.")
     voice_name = voice or settings.google_tts_voice
     lang_code = lang or settings.google_tts_lang
+    audio_config = {"audioEncoding": fmt}
+    # speakingRate шлём только если он отличается от 1.0 — у Chirp3-HD этот параметр
+    # поддержан не всегда, а на значении по умолчанию он всё равно ничего не меняет.
+    if abs(settings.google_tts_rate - 1.0) > 1e-6:
+        audio_config["speakingRate"] = settings.google_tts_rate
     body = {
         "input": {"text": text},
         "voice": {"languageCode": lang_code, "name": voice_name},
-        "audioConfig": {"audioEncoding": fmt, "speakingRate": settings.google_tts_rate},
+        "audioConfig": audio_config,
     }
     url = "https://texttospeech.googleapis.com/v1/text:synthesize"
     headers = {"X-goog-api-key": key, "Content-Type": "application/json"}
