@@ -3606,15 +3606,31 @@ async function zavPlay(text, emo) {
   const b64 = j && j.audio;
   if (!b64 || b64.length < 200) { zavSetLine(text); zavSetSub("Голос: пустой ответ от сервера"); zavIdle(); return; }
   try {
+    // base64 → Blob → object-URL: на iOS/Telegram WebView это надёжный путь
+    // воспроизведения (data:-URL там часто не играет).
+    const blob = new Blob([zavB64ToBytes(b64)], { type: "audio/mpeg" });
+    if (blob.size < 200) { zavSetLine(text); zavSetSub("Голос: пустой ответ от сервера"); zavIdle(); return; }
+    const url = URL.createObjectURL(blob);
     const a = zavAudioEl();
+    if (a._url) { try { URL.revokeObjectURL(a._url); } catch (e) {} }
+    a._url = url;
     a.onended = () => { if (_zavAudio === a) { zavSetLine(text); zavIdle(); } };
-    a.src = "data:audio/mpeg;base64," + b64;   // data-URL надёжно играет и на iOS
+    a.src = url;
     try { a.load(); } catch (e) {}
     _zavSpeaking = true;
     zavSetLine("…");
     await a.play();
     zavSyncReveal(a, text, (j.chars || []), (j.starts || []));  // текст «печатается» в такт речи
   } catch (e) { zavSetLine(text); zavSetSub("Голос: тапните экран и повторите"); zavIdle(); }
+}
+
+// base64 → Uint8Array (для Blob аудио)
+function zavB64ToBytes(b64) {
+  const bin = atob(b64);
+  const n = bin.length;
+  const bytes = new Uint8Array(n);
+  for (let i = 0; i < n; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
 }
 
 // Синхронный показ текста: по посимвольным таймкодам ElevenLabs (starts[i] — когда звучит
