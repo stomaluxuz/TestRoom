@@ -82,9 +82,13 @@ class Settings:
     # КОНКРЕТНЫЙ голос выбираем позже — вписать его id в ELEVENLABS_VOICE_ID, код не трогать.
     elevenlabs_api_key: str = field(default_factory=lambda: os.getenv("ELEVENLABS_API_KEY", ""))
     elevenlabs_base: str = field(default_factory=lambda: os.getenv("ELEVENLABS_BASE", "https://api.elevenlabs.io/v1"))
-    # Модель: eleven_v3 — выразительная, отыгрывает характер и понимает актёрские теги [sarcastic];
-    # eleven_multilingual_v2 — ровнее/стабильнее. Для зав. отделения нужен характер → v3.
-    elevenlabs_model: str = field(default_factory=lambda: os.getenv("ELEVENLABS_MODEL", "eleven_v3"))
+    # Модель. eleven_turbo_v2_5 — быстрая (задержка ~0.4 с против ~2.8 с у v3 на короткой реплике;
+    # на проде v3 как preview-модель ещё и стоит в очереди → отставание голоса на десятки секунд).
+    # Для живого диалога важна скорость → turbo. Тёплое русское произношение сохраняется.
+    # Варианты: eleven_flash_v2_5 — ещё быстрее, качество чуть ниже; eleven_v3 — выразительная и
+    # понимает актёрские теги [sarcastic]/[yelling], но МЕДЛЕННАЯ (теги работают только на v3).
+    # eleven_multilingual_v2 — ровная, средняя по скорости. Задаётся через env ELEVENLABS_MODEL.
+    elevenlabs_model: str = field(default_factory=lambda: os.getenv("ELEVENLABS_MODEL", "eleven_turbo_v2_5"))
     # Голос заведующего. По умолчанию — George (JBFqnCBsd6RMkjVDRZzb): глубокий зрелый мужской,
     # стандартный (premade) голос — работает даже на БЕСПЛАТНОМ тарифе ElevenLabs, русский
     # произносит через eleven_multilingual_v2 (с лёгким акцентом). Для нативного русского нужен
