@@ -1126,8 +1126,9 @@ def create_app() -> FastAPI:
         if request.state.real_user_id not in settings.admin_ids:
             raise svc.ServiceError("Раздел «Зав. отделение» пока доступен только администратору.", 403)
         from . import elevenlabs as el
+        from . import googlestt as gs
         from . import neuronai
-        if not (el.stt_enabled() or neuronai.is_enabled()):
+        if not (gs.is_enabled() or el.stt_enabled() or neuronai.is_enabled()):
             raise svc.ServiceError("Распознавание речи пока не настроено.", 503)
         audio = await file.read()
         if not audio:
@@ -1136,7 +1137,14 @@ def create_app() -> FastAPI:
             raise svc.ServiceError("Запись слишком длинная.")
         fname = file.filename or "voice.webm"
         ctype = file.content_type or "audio/webm"
-        # Один провайдер голоса — приоритет ElevenLabs; NeuronAI как запасной.
+        # Приоритет: Google STT (тот же ключ, что озвучка) → ElevenLabs → NeuronAI.
+        if gs.is_enabled():
+            try:
+                res = await gs.transcribe(audio, filename=fname, content_type=ctype)
+                return {"text": (res.get("text") or "").strip()}
+            except gs.GoogleSTTError as e:
+                if not (el.stt_enabled() or neuronai.is_enabled()):
+                    raise svc.ServiceError(e.message, 502)
         if el.stt_enabled():
             try:
                 res = await el.transcribe(audio, filename=fname, content_type=ctype)

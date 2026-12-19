@@ -120,6 +120,12 @@ class Settings:
     google_tts_voice: str = field(default_factory=lambda: os.getenv("GOOGLE_TTS_VOICE", "ru-RU-Wavenet-D"))
     google_tts_lang: str = field(default_factory=lambda: os.getenv("GOOGLE_TTS_LANG", "ru-RU"))
     google_tts_rate: float = field(default_factory=lambda: float(os.getenv("GOOGLE_TTS_RATE", "1.0")))
+    # Google Cloud Speech-to-Text — распознавание речи «Зав. отделения» тем же ключом
+    # (нужно включить Cloud Speech-to-Text API в проекте). Запись перекодируется в FLAC 16к
+    # через ffmpeg (iPhone пишет m4a, его Google напрямую не принимает). Основной язык + запасные.
+    google_stt_lang: str = field(default_factory=lambda: os.getenv("GOOGLE_STT_LANG", "ru-RU"))
+    google_stt_alt_langs: list = field(default_factory=lambda: [
+        s.strip() for s in os.getenv("GOOGLE_STT_ALT_LANGS", "uz-UZ,en-US").split(",") if s.strip()])
 
     # Генерация песен (по умолчанию fal.ai — оплата по факту, без месячного минимума).
     # Пусто — услуга «Песня» выключена (кнопка скрыта, списаний нет).
