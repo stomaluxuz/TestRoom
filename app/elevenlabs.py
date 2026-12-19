@@ -160,6 +160,51 @@ async def synthesize(text: str, voice_id: str | None = None, *,
     raise last or ElevenLabsError("Не удалось озвучить текст.")
 
 
+async def synthesize_timed(text: str, voice_id: str | None = None, *,
+                           model_id: str | None = None, fmt: str = "mp3_44100_128") -> dict:
+    """Озвучивает text и возвращает аудио ВМЕСТЕ с посимвольными таймкодами —
+    для синхронного появления текста под речь (endpoint /with-timestamps).
+
+    Возврат: {"audio_base64": str, "chars": [str], "starts": [float]}, где starts[i] —
+    момент (сек) начала произнесения chars[i]. Для turbo/flash/multilingual теги не
+    добавляются, поэтому chars совпадают с исходным текстом один-в-один."""
+    if not settings.elevenlabs_api_key:
+        raise ElevenLabsError("Озвучка (ElevenLabs) не подключена.")
+    vid = voice_id or settings.elevenlabs_voice_id
+    if not vid:
+        raise ElevenLabsError("Голос ещё не выбран (ELEVENLABS_VOICE_ID).")
+    model = model_id or settings.elevenlabs_model
+    body = {
+        "text": _stage(text, model),
+        "model_id": model,
+        "voice_settings": _voice_settings(),
+    }
+    url = f"{_base()}/text-to-speech/{vid}/with-timestamps"
+    params = {"output_format": fmt}
+    last: Exception | None = None
+    for attempt in range(2):  # ретрай при серверных сбоях (5xx)
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=15.0)) as client:
+                r = await client.post(url, headers=_headers(), params=params, json=body)
+        except httpx.HTTPError as e:
+            last = ElevenLabsError(f"ElevenLabs недоступен: {e}")
+            await asyncio.sleep(1.0 * (attempt + 1))
+            continue
+        if r.status_code == 200:
+            j = r.json()
+            al = j.get("alignment") or {}
+            return {
+                "audio_base64": j.get("audio_base64") or "",
+                "chars": al.get("characters") or [],
+                "starts": al.get("character_start_times_seconds") or [],
+            }
+        if r.status_code >= 500 and attempt < 1:
+            await asyncio.sleep(1.0 * (attempt + 1))
+            continue
+        raise ElevenLabsError(_err_text(r, "Не удалось озвучить текст"))
+    raise last or ElevenLabsError("Не удалось озвучить текст.")
+
+
 def _err_text(r: httpx.Response, fallback: str) -> str:
     try:
         j = r.json()

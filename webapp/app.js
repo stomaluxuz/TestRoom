@@ -3569,8 +3569,8 @@ async function zavSend(text) {
     zavSetLine("❌ " + e.message); zavSetSub("Ошибка"); zavIdle();
     return;
   }
-  zavSetLine(answer);
-  await zavPlay(answer, zavEmoFor(answer));
+  zavSetSub("Отвечает…");
+  await zavPlay(answer, zavEmoFor(answer));   // текст появляется синхронно с голосом
   _zavBusy = false;
 }
 
@@ -3583,34 +3583,64 @@ function zavAudioEl() {
 
 async function zavPlay(text, emo) {
   zavSetEmotion(emo);
-  if (_zavVoiceOff) { zavSetSub("Текст готов · голос не настроен"); return; }
+  // Голос недоступен — показываем весь текст сразу (без синхронизации).
+  if (_zavVoiceOff) { zavSetLine(text); zavSetSub("Текст готов · голос не настроен"); return; }
   const headers = { "Content-Type": "application/json" };
   if (tg && tg.initData) headers["X-Init-Data"] = tg.initData;
   else if (devUser) headers["X-Dev-User"] = devUser;
   let r;
   try { r = await fetch("/api/tts", { method: "POST", headers, body: JSON.stringify({ text }) }); }
-  catch (e) { zavSetSub("Голос: нет связи"); zavIdle(); return; }
+  catch (e) { zavSetLine(text); zavSetSub("Голос: нет связи"); zavIdle(); return; }
   if (!r.ok) {
-    if (r.status === 503) { _zavVoiceOff = true; zavSetSub("Текст готов · голос не настроен"); }
+    if (r.status === 503) { _zavVoiceOff = true; zavSetLine(text); zavSetSub("Текст готов · голос не настроен"); }
     else {
       let d = {}; try { d = await r.json(); } catch (e) {}
+      zavSetLine(text);   // озвучки нет — но текст пользователь всё равно читает
       zavSetSub("Голос ✕ " + r.status + ": " + String(d.detail || "ошибка").slice(0, 90));
       zavIdle();
     }
     return;
   }
+  let j;
+  try { j = await r.json(); } catch (e) { zavSetLine(text); zavSetSub("Голос: пустой ответ"); zavIdle(); return; }
+  const b64 = j && j.audio;
+  if (!b64 || b64.length < 200) { zavSetLine(text); zavSetSub("Голос: пустой ответ от сервера"); zavIdle(); return; }
   try {
-    const blob = await r.blob();
-    if (!blob || blob.size < 200) { zavSetSub("Голос: пустой ответ от сервера"); zavIdle(); return; }
-    const url = URL.createObjectURL(blob);
     const a = zavAudioEl();
-    if (a._url) { try { URL.revokeObjectURL(a._url); } catch (e) {} }
-    a._url = url;
-    a.onended = () => { if (_zavAudio === a) zavIdle(); };
-    a.src = url;
+    a.onended = () => { if (_zavAudio === a) { zavSetLine(text); zavIdle(); } };
+    a.src = "data:audio/mpeg;base64," + b64;   // data-URL надёжно играет и на iOS
     try { a.load(); } catch (e) {}
+    _zavSpeaking = true;
+    zavSetLine("…");
     await a.play();
-  } catch (e) { zavSetSub("Голос: тапните экран и повторите"); zavIdle(); }
+    zavSyncReveal(a, text, (j.chars || []), (j.starts || []));  // текст «печатается» в такт речи
+  } catch (e) { zavSetLine(text); zavSetSub("Голос: тапните экран и повторите"); zavIdle(); }
+}
+
+// Синхронный показ текста: по посимвольным таймкодам ElevenLabs (starts[i] — когда звучит
+// chars[i]); если таймкодов нет — пропорционально длительности аудио. Крутится на
+// requestAnimationFrame, пока играет именно этот аудио-элемент.
+function zavSyncReveal(a, text, chars, starts) {
+  const total = text.length;
+  const useTs = Array.isArray(starts) && starts.length > 0;
+  const same = useTs && Array.isArray(chars) && chars.length === total;  // 1:1 с текстом
+  const step = () => {
+    if (_zavAudio !== a) return;                 // началась другая реплика — выходим
+    const t = a.currentTime || 0;
+    let k;
+    if (useTs) {
+      let c = 0; while (c < starts.length && starts[c] <= t) c++;
+      k = same ? c : Math.round(total * c / starts.length);
+    } else {
+      const d = a.duration || 0;
+      k = d > 0 ? Math.floor(total * t / d) : total;
+    }
+    if (k < 1) k = 1; if (k > total) k = total;
+    zavSetLine(text.slice(0, k));
+    if (a.ended) { zavSetLine(text); return; }
+    if (!a.paused) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 // Web Audio: кольцо пульсирует в такт реальному голосу (если браузер даёт)
